@@ -227,6 +227,62 @@
     return await Promise.all(jobs);
   }
 
+
+  /* v2.89.63: نقل مكتبة الألعاب الحقيقية بين مجلدين على الجهاز (SAF).
+     بينسخ كل مجلد لعبة (offline / online) بكل ملفاته للمجلد الجديد، بيتأكد من الأحجام، وبعدين بس بيمسح الأصل. */
+  async function _copyTree(fromUri, toUri, relPath, stats) {
+    var r = await listDir(fromUri, relPath);
+    var items = (r && r.items) || [];
+    await ensureDirs(toUri, [relPath]);
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (!it || !it.name) continue;
+      var child = relPath + '/' + it.name;
+      if (it.kind === 'directory') {
+        await _copyTree(fromUri, toUri, child, stats);
+      } else {
+        var rd = await readBase64(fromUri, child);
+        await writeBase64(toUri, child, (rd && rd.data) || '');
+        stats.files++;
+        if (it.size != null && rd && rd.size != null && Number(rd.size) !== Number(it.size)) {
+          throw new Error('حجم الملف مختلف بعد القراءة: ' + child);
+        }
+      }
+    }
+  }
+  async function moveLibrary(fromUri, toUri, onProgress) {
+    if (!fromUri || !toUri) throw new Error('uri مطلوب');
+    if (fromUri === toUri) return { ok: true, same: true, moved: 0, failed: 0 };
+    await ensureGamesLibraryStructure(toUri);
+    var jobs = [];
+    var nets = ['offline', 'online'];
+    for (var n = 0; n < nets.length; n++) {
+      var L = null;
+      try { L = await listDir(fromUri, nets[n]); } catch (_) { L = null; }
+      ((L && L.items) || []).forEach(function (it) {
+        if (it && it.kind === 'directory' && it.name) jobs.push({ net: nets[n], name: it.name });
+      });
+    }
+    var moved = 0, failed = 0, errors = [];
+    for (var j = 0; j < jobs.length; j++) {
+      var job = jobs[j], rel = job.net + '/' + job.name, stats = { files: 0 };
+      try {
+        if (onProgress) { try { onProgress({ index: j, total: jobs.length, name: job.name }); } catch (_) {} }
+        await _copyTree(fromUri, toUri, rel, stats);
+        var chk = await exists(toUri, rel + '/game.json');
+        var hadGame = await exists(fromUri, rel + '/game.json');
+        if (hadGame && hadGame.exists && !(chk && chk.exists)) throw new Error('game.json ما اتنسخش');
+        var del = await deletePath(fromUri, rel);   // مسح الأصل بعد نجاح النسخ فقط
+        if (!del || del.ok === false) errors.push(job.name + ': اتنسخت لكن ما اتمسحتش من القديم');
+        moved++;
+      } catch (e) {
+        failed++;
+        errors.push(job.name + ': ' + ((e && e.message) || e));
+      }
+    }
+    return { ok: failed === 0, moved: moved, failed: failed, total: jobs.length, errors: errors };
+  }
+
   async function loadGameFromLibrary(uri, net, gameName) {
     var n = (String(net || '').toLowerCase() === 'online') ? 'online' : 'offline';
     var g = safeName(gameName);
@@ -643,6 +699,7 @@
     ensureGamesLibraryStructure: ensureGamesLibraryStructure,
     saveGameToLibrary: saveGameToLibrary,
     listGamesFromLibrary: listGamesFromLibrary,
+    moveLibrary: moveLibrary,
     loadGameFromLibrary: loadGameFromLibrary,
     saveProgressToGame: saveProgressToGame,
     listProgressForGame: listProgressForGame,

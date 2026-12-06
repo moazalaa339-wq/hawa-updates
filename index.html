@@ -173,6 +173,17 @@ kbd{font:700 11px/1 Consolas,monospace;padding:5px 9px;border:1px solid var(--li
 }
 @media (hover:none){.card{transform:none!important}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* v2.89.60: بعد الرجوع للرئيسية — الكروت تفضل متنسّقة ومش متبوظة من transform/animation قديمة */
+.modes.boot-pop.reveal .card{
+  opacity:1 !important;
+  transform:none !important;
+  animation:none !important;
+}
+.modes.stable .card{
+  opacity:1 !important;
+  transform:none !important;
+  animation:none !important;
+}
 
 /* ---------- أنيميشن دخول المحرك — عظيم وهادئ ---------- */
 #gate{position:fixed;inset:0;z-index:50;direction:ltr;overflow:hidden;background:#020206;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -607,7 +618,19 @@ img, svg {
     else if(e.key==='3')cards[2]&&cards[2].click();
     else if(e.key==='Enter'&&document.activeElement&&document.activeElement.classList.contains('card'))document.activeElement.click();
   });
-  addEventListener('pageshow',function(){document.getElementById('flash').classList.remove('on')});
+  addEventListener('pageshow',function(){
+    try { document.getElementById('flash').classList.remove('on'); } catch(_){}
+    try {
+      var m = document.getElementById('modeCards');
+      if (m) {
+        m.classList.add('reveal','stable');
+        [].forEach.call(m.querySelectorAll('.card'), function(c){
+          c.style.transform=''; c.style.opacity='1';
+          c.style.setProperty('--mx','50%'); c.style.setProperty('--my','50%');
+        });
+      }
+    } catch(_){}
+  });
 })();
 </script>
 
@@ -621,7 +644,38 @@ img, svg {
   function at(ms, fn) { timers.push(setTimeout(fn, ms)); }
   function reveal(fast) {
     if (page) { page.classList.remove('boot-hide'); page.classList.add('boot-show'); }
-    if (modes) setTimeout(function () { modes.classList.add('reveal'); }, fast ? 0 : 380);
+    if (modes) {
+      var apply = function () {
+        modes.classList.add('reveal');
+        modes.classList.add('stable');
+        try {
+          [].forEach.call(modes.querySelectorAll('.card'), function (c) {
+            c.style.transform = '';
+            c.style.opacity = '';
+            c.style.setProperty('--mx', '50%');
+            c.style.setProperty('--my', '50%');
+          });
+        } catch (_) {}
+      };
+      if (fast) apply();
+      else setTimeout(apply, 380);
+    }
+  }
+  function resetCardsLayout() {
+    try {
+      var m = document.getElementById('modeCards');
+      if (!m) return;
+      m.classList.add('reveal', 'stable');
+      [].forEach.call(m.querySelectorAll('.card'), function (c) {
+        c.style.transform = '';
+        c.style.opacity = '1';
+        c.style.setProperty('--mx', '50%');
+        c.style.setProperty('--my', '50%');
+      });
+      m.style.display = 'none';
+      void m.offsetHeight;
+      m.style.display = '';
+    } catch (_) {}
   }
   function end() {
     if (done) return; done = true;
@@ -656,7 +710,16 @@ img, svg {
       if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') openNow();
     }, { once: true });
   }
-  addEventListener('pageshow', function (e) { if (e.persisted) { reveal(true); end(); } });
+  addEventListener('pageshow', function (e) {
+    if (e.persisted) { reveal(true); end(); }
+    try { resetCardsLayout(); } catch (_) {}
+  });
+  addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') {
+      try { resetCardsLayout(); } catch (_) {}
+    }
+  });
+  addEventListener('focus', function () { try { resetCardsLayout(); } catch (_) {} });
 })();
 </script>
 <script>

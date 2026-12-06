@@ -3794,7 +3794,7 @@
     cv.addEventListener('pointerdown', onDown);
     cv.addEventListener('pointermove', onHover);
     cv.addEventListener('wheel', onWheel, { passive: false });
-    cv.addEventListener('pointerleave', () => { if (stage && stage.ghost) stage.ghost.visible = false; });
+    cv.addEventListener('pointerleave', () => { if (stage && stage.ghost && !st.pend) stage.ghost.visible = false; });
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
@@ -3831,6 +3831,16 @@
   function onHover(e) {
     gzHoverUpdate(e);
     if (!stage || !cur || !st.armed) { if (stage && stage.ghost) stage.ghost.visible = false; return; }
+    /* v2.89.60b: موبايل — الجوست ثابت على pend ومش بيتبع الصباع */
+    if (e.pointerType === 'touch' || isMobV()) {
+      if (st.pend && stage.ghost) {
+        try {
+          stage.ghost.position.set(st.pend[0], st.pend[1], st.pend[2]);
+          stage.ghost.visible = true;
+        } catch (_) {}
+      }
+      return;
+    }
     const p = placePointAt(e) || groundAtY(e, 0);
     if (!p || !stage.ghost) return;
     stage.ghost.visible = true;
@@ -3862,28 +3872,45 @@
       if (document.pointerLockElement !== cv) { st.drag = { type: 'flylook', x: e.clientX, y: e.clientY, yaw: st.flyYaw, pitch: st.flyPitch }; capturePtr(cv, e); }
       return;
     }
-    if (st.armed && e.pointerType === 'touch') {
-      // v2.89.34 لمس: الضغطة بتحط الجوست بس، والوضع الفعلي بزر ✓ (✕ للإلغاء)
+    if (st.armed && (e.pointerType === 'touch' || isMobV())) {
+      /* v2.89.60b: على الموبايل دائماً جوست أولاً (حتى لو WebView رجّع pointerType=mouse) */
+      const mode = placeModeV();
+      if (mode === 'ghost' && st.pend && tapHitsVGhost(e)) { confirmVPend(); return; }
       const tp = placePointAt(e) || groundAtY(e, 0);
       if (tp) {
         const ty = (tp.y != null ? tp.y : 0);
-        /* v2.89.42: الكائن بيتحط فعلاً من أول لمسة ويتحدد وتظهر محاور التحريك حواليه، ✓ للتثبيت و ✕ للإلغاء */
         const pp = [snapTo(tp.x, .5), ty, snapTo(tp.z, .5)];
-        const no = addObject(st.armed.kind, st.armed.key, pp);
-        if (no) {
-          select([no.id]); touch(); syncRecUi();
-          st.armed = null; st.pend = null;
-          if (st.tool === 'place') st.tool = 'select';
-          try { setToolUi(st.tool); } catch (_) {}
-          if (stage && stage.ghost) { stage.scene.remove(stage.ghost); stage.ghost = null; }
-          const hsc = $('#hvStage'); if (hsc) hsc.classList.remove('hv-armed');
-          st.ghostKey = ''; hint('');
-          try { renderPane(); syncXfPanel(); } catch (_) {}
+        const first = !st.pend;
+        st.pend = pp;
+        if (stage && stage.ghost) {
+          stage.ghost.position.set(pp[0], pp[1], pp[2]);
+          stage.ghost.visible = true;
+          try {
+            // إجبار ظهور الشكل
+            stage.ghost.traverse(function (x) { if (x.visible === false && !x.userData.__skip) x.visible = true; });
+          } catch (_) {}
+        }
+        if (mode === 'check') { pendUi(true); st.pend = pp; }
+        else {
+          const w = document.getElementById('hvPlaceBar'); if (w) w.hidden = true;
+          if (first) { try { tip('👆 اضغط على الجوست للتأكيد — أو المس مكان تاني لنقله'); } catch (_) {} }
         }
       }
       return;
     }
     if (st.armed) {
+      /* ديسكتوب فقط: وضع مباشر */
+      if (isMobV()) {
+        // حماية إضافية: موبايل ميفوتش هنا
+        const tp = placePointAt(e) || groundAtY(e, 0);
+        if (tp) {
+          const pp = [snapTo(tp.x, .5), (tp.y != null ? tp.y : 0), snapTo(tp.z, .5)];
+          st.pend = pp;
+          if (stage && stage.ghost) { stage.ghost.position.set(pp[0], pp[1], pp[2]); stage.ghost.visible = true; }
+          try { tip('👆 اضغط على الجوست للتأكيد'); } catch (_) {}
+        }
+        return;
+      }
       const p = placePointAt(e) || groundAtY(e, 0);
       if (p) {
         const py = (p.y != null ? p.y : 0);
@@ -4282,6 +4309,57 @@
   }
 
   /* ---------- v2.89.34: تأكيد الوضع باللمس (✓ / ✕) ---------- */
+  function placeModeV() {
+    try { return (window.HawaEngineBridge && HawaEngineBridge.getMobPlaceMode && HawaEngineBridge.getMobPlaceMode() === 'check') ? 'check' : 'ghost'; } catch (_) { return 'ghost'; }
+  }
+  function isMobV() {
+    try {
+      if (typeof MOB !== 'undefined' && MOB && MOB.on) return true;
+      if (document.body && document.body.classList.contains('is-mobile')) return true;
+      if (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform()) return true;
+      if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '')) return true;
+    } catch (_) {}
+    return false;
+  }
+  /* هل اللمسة على الجوست؟ (ضربة شعاع على الجوست، أو قريبة من مركزه على الشاشة) */
+  function tapHitsVGhost(e) {
+    try {
+      if (!stage || !stage.ghost || !stage.ghost.visible) return false;
+      stage.ray.setFromCamera(toNdc(e), stage.ecam);
+      const hits = stage.ray.intersectObject(stage.ghost, true);
+      for (const h of hits) {
+        let o = h.object, vis = true;
+        while (o) { if (o.visible === false) { vis = false; break; } o = o.parent; }
+        if (vis) return true;
+      }
+      const bx = new THREE.Box3().setFromObject(stage.ghost);
+      const host = document.getElementById('hvCv');
+      if (!bx.isEmpty() && host) {
+        const c = bx.getCenter(new THREE.Vector3()).project(stage.ecam);
+        if (c.z < 1) {
+          const r = host.getBoundingClientRect();
+          const sx = r.left + (c.x + 1) / 2 * r.width, sy = r.top + (1 - c.y) / 2 * r.height;
+          if (Math.hypot(e.clientX - sx, e.clientY - sy) < 56) return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+  /* تثبيت الجوست المعلّق: بيتحط الكائن فعلاً. في وضع الموبايل المستمر الأداة بتفضل شغالة لحد «إلغاء الوضع» */
+  function confirmVPend() {
+    if (!st.armed || !st.pend) { pendUi(false); return false; }
+    const pos = st.pend.slice();
+    const o = addObject(st.armed.kind, st.armed.key, pos);
+    st.pend = null; pendUi(false);
+    if (stage && stage.ghost) stage.ghost.visible = false;
+    if (!o) return false;
+    if (window.HawaMobPlace && window.HawaMobPlace.active()) {
+      touch(); syncRecUi(); try { tip('✔ اتحط — كمّل أو اضغط «إلغاء الوضع»'); } catch (_) {}
+    } else {
+      select([o.id]); touch(); syncRecUi(); disarm();
+    }
+    return true;
+  }
   function pendUi(on) {
     let w = document.getElementById('hvPlaceBar');
     if (!w) {
@@ -4291,15 +4369,14 @@
       w.querySelector('#hvPlaceOk').addEventListener('click', e => {
         e.preventDefault(); e.stopPropagation();
         if (st.pendDup) { st.pendDup = null; pendUi(false); tip('✓ تم'); return; }
-        if (!st.armed || !st.pend) { pendUi(false); return; }
-        const o = addObject(st.armed.kind, st.armed.key, st.pend);
-        if (o) { select([o.id]); touch(); syncRecUi(); }
-        st.pend = null; pendUi(false); disarm();
+        confirmVPend();
       });
       w.querySelector('#hvPlaceNo').addEventListener('click', e => {
         e.preventDefault(); e.stopPropagation();
         if (st.pendDup) { const ids = st.pendDup; st.pendDup = null; pendUi(false); try { deleteObjs(ids); } catch (_) {} return; }
-        st.pend = null; pendUi(false); disarm();
+        st.pend = null; pendUi(false);
+        if (stage && stage.ghost) stage.ghost.visible = false;
+        if (!(window.HawaMobPlace && window.HawaMobPlace.active())) disarm();
       });
     }
     w.hidden = !on;
@@ -4473,8 +4550,17 @@
     hint('🗑 اتمسح الكي فريم');
     return true;
   }
+  /* v2.89.63: «إلغاء الوضع» على الموبايل لازم يعدّي من HawaMobPlace.cancel عشان يرجّع اللوحة + التبويب + الصف.
+     زر لوحة الأدوات (hvDeselect) والـ Esc كانوا بينادوا disarm() مباشرة فبيضيّعوا نقطة الرجوع. */
+  function cancelPlaceMode() {
+    try {
+      if (window.HawaMobPlace && window.HawaMobPlace.active()) { window.HawaMobPlace.cancel(); return true; }
+    } catch (_) {}
+    return false;
+  }
   function disarm() {
     st.armed = null; try { pendUi(false); } catch (_) {}
+    try { if (window.HawaMobPlace && window.HawaMobPlace.active()) window.HawaMobPlace.end(); } catch (_) {}
     if (st.tool === 'place') st.tool = 'select';
     setToolUi(st.tool);
     if (stage) {
@@ -4491,6 +4577,22 @@
     if (!stage) return;
     st.armed = { kind: kind, key: String(key) };
     st.tool = 'place';
+    // احفظ التبويب الحالي قبل قفل اللوحة عشان «إلغاء الوضع» يرجّعه
+    const savedPane = st.pane;
+    try {
+      if (window.HawaMobPlace) window.HawaMobPlace.begin(function () {
+        try { select([]); } catch (_) {}
+        try { disarm(); } catch (_) {}
+        // بعد الإلغاء: رجّع نفس التبويب (كائنات جاهزة / مؤثرات / ...)
+        try {
+          if (savedPane) {
+            st.pane = savedPane;
+            renderDock();
+            renderPane();
+          }
+        } catch (_) {}
+      });
+    } catch (_) {}
     const k = kind + ':' + key;
     if (!(stage.ghost && st.ghostKey === k)) {
       if (stage.ghost) stage.scene.remove(stage.ghost);
@@ -4499,8 +4601,11 @@
     }
     const nm = kind === 'ready' ? readyName(key) : kind === 'fx' ? fxName(key) : ((sdefById(key) || {}).name || 'كائن برمجي');
     hint('📍 اضغط على الأرض لوضع: ' + nm + ' (Esc للإلغاء)');
-    $('#hvStage').classList.add('hv-armed');
+    try { const sc = document.getElementById('hvStage'); if (sc) sc.classList.add('hv-armed'); } catch (_) {}
     setToolUi('place');
+    st.pend = null;
+    try { pendUi(false); } catch (_) {}
+    if (stage && stage.ghost) stage.ghost.visible = false;
     renderPane();
     syncXfPanel();
   }
@@ -5378,7 +5483,19 @@
   }
 
   /* ---------- الشريط الجانبي (الأدوات) ---------- */
-  function setToolUi(tool) {
+  
+  // v2.89.62: API لرجوع قسم الوضع بعد «إلغاء الوضع»
+  try {
+    window.HawaVideo.getPane = function () { return st.pane || null; };
+    window.HawaVideo.setPane = function (p) {
+      if (!p) return;
+      st.pane = p;
+      try { renderDock(); } catch (_) {}
+      try { renderPane(); } catch (_) {}
+    };
+  } catch (_) {}
+
+function setToolUi(tool) {
     $$('#tools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
   }
   function setTool(tool) {
@@ -9050,7 +9167,7 @@ L.push('- للأجزاء الموجودة استخدم أسماءها بالظب
     on('hvMode', () => { st.view = st.view === 'all' ? 'one' : 'all'; renderTL(); });
     on('hvViewAll', () => { st.view = 'all'; renderTL(); });
     on('hvViewPriv', () => { st.view = 'one'; renderTL(); if (!st.sel.length) tip('اختار كائن من القائمة عشان تشوف صفوفه'); });
-    on('hvDeselect', () => { if (!cur) return; select([]); disarm(); });
+    on('hvDeselect', () => { if (!cur) return; if (cancelPlaceMode()) return; select([]); disarm(); });
     on('hvDupObj', () => duplicateSelected());
     on('hvExport', () => { if (exportJob) { exportJob.stop(); return; } exportVideo(); });
     // تصدير الملف البارمتري اتشال حسب الطلب
@@ -9117,6 +9234,25 @@ L.push('- للأجزاء الموجودة استخدم أسماءها بالظب
     if (snapOn) snapOn.addEventListener('click', () => { st.ghostSnap = true; syncGhostSnapUi(); tip('⬆ عدم الاختراق: الجوست يقف فوق الكائنات'); });
     if (snapOff) snapOff.addEventListener('click', () => { st.ghostSnap = false; syncGhostSnapUi(); tip('⬇ تفعيل اختراق: الجوست على مستوى الأرض'); });
     syncGhostSnapUi();
+    /* v2.89.58: طريقة تأكيد الوضع على الموبايل (مشتركة مع ترس إعدادات البناء، وبتتحفظ في ملف المشروع) */
+    const pmCheck = $('#hvPlaceModeCheck'), pmGhost = $('#hvPlaceModeGhost');
+    function syncPlaceModeUi() {
+      const m = placeModeV();
+      if (pmCheck) pmCheck.classList.toggle('on', m === 'check');
+      if (pmGhost) pmGhost.classList.toggle('on', m === 'ghost');
+    }
+    function setPlaceModeV(m) {
+      try { if (window.HawaEngineBridge && HawaEngineBridge.setMobPlaceMode) HawaEngineBridge.setMobPlaceMode(m); } catch (_) {}
+      syncPlaceModeUi();
+      tip(m === 'check' ? '✔ التأكيد بعلامة ✓' : '✔ التأكيد بالضغط على الكائن');
+    }
+    if (pmCheck) pmCheck.addEventListener('click', () => setPlaceModeV('check'));
+    if (pmGhost) pmGhost.addEventListener('click', () => setPlaceModeV('ghost'));
+    window.addEventListener('hawa-mobplace-mode', () => {
+      syncPlaceModeUi();
+      try { st.pend = null; pendUi(false); if (stage && stage.ghost) stage.ghost.visible = false; } catch (_) {}
+    });
+    syncPlaceModeUi();
     bindScenes();
     window.addEventListener('keydown', onKey, true);
   }
@@ -9128,7 +9264,7 @@ L.push('- للأجزاء الموجودة استخدم أسماءها بالظب
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopImmediatePropagation(); deleteSelected(false); return; }
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
     if (plain && (e.code === 'KeyK' || e.key === 'k' || e.key === 'K')) { e.stopImmediatePropagation(); keyNow(selObjs()); return; }
-    if (e.key === 'Escape') { e.stopImmediatePropagation(); if (st.armed) disarm(); else select([]); return; }
+    if (e.key === 'Escape') { e.stopImmediatePropagation(); if (cancelPlaceMode()) return; if (st.armed) disarm(); else select([]); return; }
     if (e.code === 'KeyR' || e.key === 'r' || e.key === 'R') {
       if (!e.ctrlKey && !e.metaKey) { e.stopImmediatePropagation(); if (!st.recording) startRec(); else finishRec(); }
     }
@@ -9501,6 +9637,8 @@ L.push('- للأجزاء الموجودة استخدم أسماءها بالظب
             <input type="range" id="hvVolMain" min="0" max="1" step="0.05" value="1" title="مستوى الصوت" style="width:64px;accent-color:#2de2c4">
             <button type="button" class="hv-btn on" id="hvGhostSnapOn" title="عدم الاختراق: الجوست يقف فوق الكائنات">⬆ عدم اختراق</button>
             <button type="button" class="hv-btn" id="hvGhostSnapOff" title="تفعيل الاختراق: الجوست على مستوى الأرض">⬇ تفعيل اختراق</button>
+            <button type="button" class="hv-btn hv-mobonly" id="hvPlaceModeCheck" title="وضع والتأكيد بعلامة صح ✓ فوق الكائن">✓ تأكيد بعلامة صح</button>
+            <button type="button" class="hv-btn hv-mobonly" id="hvPlaceModeGhost" title="وضع والتأكيد بالضغط على الكائن (الجوست)">👆 تأكيد بالضغط على الكائن</button>
           </div>
         </div>
         <!-- أدوات التحويل: تظهر فقط عند تحديد كائن · يمين وسط المسرح -->

@@ -1364,11 +1364,86 @@ input[type=file]{display:none}
     zipInput.value='';
     zipInput.click();
   };
-  document.getElementById('btnMove').onclick = async function(){
-    if(!api||!api.libraryMoveAllPrompt) return;
-    var r = await api.libraryMoveAllPrompt();
-    if(r&&r.ok){ setMsg('تم نقل المكتبة', true); await refreshFolder(); await refreshList(); }
-    else if(r&&r.error&&r.error!=='cancelled') setMsg(r.error, false);
+  var btnMove = document.getElementById('btnMove');
+  btnMove.onclick = async function(){
+    // ديسكتوب Electron
+    if (api && api.libraryMoveAllPrompt) {
+      var r = await api.libraryMoveAllPrompt();
+      if (r && r.ok) {
+        setMsg('تم نقل المكتبة' + (r.moved != null ? (' (' + r.moved + ' لعبة)') : ''), true);
+        await refreshFolder(); await refreshList();
+      } else if (r && r.error && r.error !== 'cancelled') setMsg(r.error, false);
+      return;
+    }
+    // موبايل: نقل كل الألعاب من التخزين الحالي لتخزين جديد يختاره المستخدم (نقل حقيقي: نسخ + تحقق + مسح الأصل)
+    if (btnMove._busy) return;
+    btnMove._busy = true;
+    var fromId = MobLib.active();
+    try {
+      var fromEntry = MobLib.activeEntry();
+      var fromUri = fromEntry && fromEntry.uri;
+      var fromList = MobLib.list().slice();
+      var fromListLS = fromList.slice();
+      // مجلد الجهاز الحالي ممكن يكون فيه ألعاب مش في localStorage — نعدّها من المجلد نفسه
+      var diskCount = 0;
+      if (fromUri && window.HawaDeviceFS && HawaDeviceFS.listGamesFromLibrary) {
+        try { diskCount = (await HawaDeviceFS.listGamesFromLibrary(fromUri)).length; } catch (_) {}
+      }
+      if (!fromList.length && !diskCount) {
+        setMsg('مفيش ألعاب في المكتبة الحالية للنقل', false);
+        return;
+      }
+      setMsg('اختَر المجلد الجديد لنقل المكتبة…', true);
+      var to = await MobLib.pickStoreUI();
+      if (!to) { MobLib.setActive(fromId); setMsg('تم إلغاء النقل', false); return; }
+      if (to.id === fromId || (fromUri && to.uri && to.uri === fromUri)) {
+        MobLib.setActive(fromId);
+        setMsg('اخترت نفس المجلد — مفيش حاجة اتنقلت', true);
+        return;
+      }
+      if (!to.uri || !window.HawaDeviceFS) {
+        MobLib.setActive(fromId);
+        setMsg('المجلد الجديد لازم يكون مجلد على الجهاز', false);
+        return;
+      }
+      var ok = 0, fail = 0, errs = [];
+      // (1) ألعاب المجلد الحقيقي: انسخ المجلدات كلها ثم امسح الأصل
+      if (fromUri && HawaDeviceFS.moveLibrary) {
+        var rr = await HawaDeviceFS.moveLibrary(fromUri, to.uri, function (p) {
+          setMsg('جاري نقل «' + p.name + '» (' + (p.index + 1) + ' / ' + p.total + ')… لا تغلق التطبيق', true);
+        });
+        ok += rr.moved || 0; fail += rr.failed || 0;
+        (rr.errors || []).forEach(function (x) { errs.push(x); });
+      }
+      // (2) ألعاب محفوظة في localStorage: اكتبها في المجلد الجديد وامسحها محليًا بعد النجاح
+      for (var i = 0; i < fromListLS.length; i++) {
+        var meta = fromListLS[i];
+        try {
+          MobLib.setActive(fromId);
+          var data = MobLib.getGame(meta.id);
+          if (!data) { continue; }
+          await HawaDeviceFS.saveGameToLibrary(to.uri, Object.assign({}, meta, { updatedAt: Date.now() }), data);
+          MobLib.setActive(fromId);
+          MobLib.delGame(meta.id);
+          ok++;
+        } catch (ex) {
+          console.warn(ex);
+          fail++;
+          errs.push((meta && meta.name || '') + ': ' + (ex.message || ex));
+        }
+      }
+      // لو كله فشل نفضل على المصدر، غير كده نشتغل على المكان الجديد
+      MobLib.setActive(ok > 0 || !fail ? to.id : fromId);
+      setMsg('تم نقل ' + ok + ' لعبة إلى «' + (to.name || '') + '»' + (fail ? (' — فشل ' + fail + (errs[0] ? ' (' + errs[0] + ')' : '')) : ''), fail === 0);
+      await refreshFolder();
+      await refreshList({ forceMsg: true });
+    } catch (e) {
+      console.warn(e);
+      try { MobLib.setActive(fromId); } catch (_) {}
+      setMsg('فشل نقل المكتبة: ' + (e.message || e), false);
+    } finally {
+      btnMove._busy = false;
+    }
   };
 
   zipInput.onchange = async function(){

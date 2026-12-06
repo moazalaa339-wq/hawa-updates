@@ -2341,9 +2341,12 @@ function registerIpc() {
       const { root, games } = readLibraryIndex();
       const g = games.find(x => x.id === id);
       if (!g) return { ok: false, error: 'اللعبة غير موجودة' };
-      const src = path.join(root, id);
-      const dest = path.join(destRoot, id);
-      fs.mkdirSync(destRoot, { recursive: true });
+      const gRel = resolveGameRel(root, g);
+      const src = path.join(root, gRel);
+      const dest = path.join(destRoot, gRel);
+      if (!fs.existsSync(src)) return { ok: false, error: 'مجلد اللعبة مش موجود' };
+      if (path.resolve(src) === path.resolve(dest)) return { ok: true, path: dest };
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
       if (fs.existsSync(dest)) fs.rmSync(dest, { recursive: true, force: true });
       fs.cpSync(src, dest, { recursive: true });
       fs.rmSync(src, { recursive: true, force: true });
@@ -2365,26 +2368,63 @@ function registerIpc() {
     }
   });
   ipcMain.handle('library:moveAll', async () => {
+    /* v2.89.63: النقل كان بيدوّر على root/<id> بينما الألعاب فعلياً في root/offline|online/<اسم> —
+       فمكانش بينقل ولا لعبة وبيحوّل المكتبة لمجلد فاضي. دلوقتي بنستخدم مسار اللعبة الحقيقي (resolveGameRel). */
     try {
       const res = await dialog.showOpenDialog(mainWindow || undefined, {
         title: 'انقل كل المكتبة إلى مجلد جديد',
         properties: ['openDirectory', 'createDirectory']
       });
       if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, error: 'cancelled' };
-      const destRoot = res.filePaths[0];
+      const destRoot = path.resolve(res.filePaths[0]);
       const { root, games } = readLibraryIndex();
-      if (path.resolve(destRoot) === path.resolve(root)) return { ok: true, path: root };
+      const srcRoot = path.resolve(root);
+      if (destRoot === srcRoot) return { ok: true, path: root, moved: 0 };
+      const rel2 = (a, b) => path.relative(a, b);
+      const inside = (parent, child) => { const r = rel2(parent, child); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
+      if (inside(srcRoot, destRoot)) return { ok: false, error: 'المجلد الجديد جوه مجلد المكتبة الحالي — اختر مجلد بره' };
+      if (inside(destRoot, srcRoot)) return { ok: false, error: 'مجلد المكتبة الحالي جوه المجلد الجديد — اختر مجلد تاني' };
       fs.mkdirSync(destRoot, { recursive: true });
+      ensureLibraryBuckets(destRoot);
+      // فهرس الوجهة الموجود (لو بتنقل لمجلد فيه مكتبة قبل كده ندمج ولا نمسحه)
+      const destData = readJsonSafe(libraryIndexPath(destRoot), { games: [] });
+      const destGames = Array.isArray(destData.games) ? destData.games.slice() : [];
+      const movedMeta = [];
+      const failedMeta = [];
+      const errors = [];
       for (const g of games) {
-        const src = path.join(root, g.id);
-        const dest = path.join(destRoot, g.id);
-        if (!fs.existsSync(src)) continue;
-        if (fs.existsSync(dest)) fs.rmSync(dest, { recursive: true, force: true });
-        fs.cpSync(src, dest, { recursive: true });
+        try {
+          const rel = resolveGameRel(srcRoot, g);
+          const src = path.join(srcRoot, rel);
+          if (!rel || !fs.existsSync(src)) { failedMeta.push(g); errors.push((g && g.name || '?') + ': مجلد اللعبة مش موجود'); continue; }
+          // ما نكتبش فوق لعبة موجودة في الوجهة
+          let destRel = rel;
+          if (fs.existsSync(path.join(destRoot, destRel))) {
+            const net = (g.playNet === 'online') ? 'online' : 'offline';
+            destRel = uniqueGameFolder(destRoot, net, g.folderName || path.basename(rel));
+          }
+          const dest = path.join(destRoot, destRel);
+          fs.mkdirSync(path.dirname(dest), { recursive: true });
+          fs.cpSync(src, dest, { recursive: true });
+          // تحقق إن النسخة سليمة قبل ما نمسح الأصل
+          const hadGame = fs.existsSync(path.join(src, 'game.json'));
+          if (hadGame && !fs.existsSync(path.join(dest, 'game.json'))) throw new Error('game.json ما اتنسخش');
+          try { fs.rmSync(src, { recursive: true, force: true }); } catch (_) {}
+          const ng = Object.assign({}, g, { relPath: destRel, folderName: path.basename(destRel), updatedAt: g.updatedAt || Date.now() });
+          movedMeta.push(ng);
+        } catch (e) {
+          failedMeta.push(g);
+          errors.push((g && g.name || '?') + ': ' + String(e.message || e));
+        }
       }
-      writeLibraryIndex(destRoot, games);
-      setLibraryRoot(destRoot);
-      return { ok: true, path: destRoot };
+      const movedIds = new Set(movedMeta.map(x => x.id));
+      const merged = movedMeta.concat(destGames.filter(x => x && !movedIds.has(x.id)));
+      writeLibraryIndex(destRoot, merged);
+      // اللي فشل يفضل في المكتبة القديمة ومنقدرش نسيبه من غير فهرس
+      writeLibraryIndex(srcRoot, failedMeta);
+      if (movedMeta.length || !failedMeta.length) setLibraryRoot(destRoot);
+      if (failedMeta.length && !movedMeta.length) return { ok: false, error: 'فشل النقل: ' + (errors[0] || 'غير معروف') };
+      return { ok: true, path: movedMeta.length || !failedMeta.length ? destRoot : srcRoot, moved: movedMeta.length, failed: failedMeta.length, errors };
     } catch (e) {
       return { ok: false, error: String(e.message || e) };
     }

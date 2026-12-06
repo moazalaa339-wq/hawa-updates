@@ -1,7 +1,7 @@
 {
   "name": "hawa-engine",
   "productName": "HawaEngine",
-  "version": "2.89.69",
+  "version": "2.89.70",
   "description": "Hawa Engine - محرك ألعاب مصري",
   "main": "main.js",
   "private": true,
@@ -11,7 +11,8 @@
     "prestart": "node gen-version.js",
     "start": "electron .",
     "predist": "node gen-version.js && node verify-build.js",
-    "dist": "electron-builder --win --publish never",
+    "dist": "node build-pc.js",
+    "dist:raw": "electron-builder --win --publish never",
     "prerelease": "node gen-version.js && node verify-build.js",
     "release": "node set-publish.js && electron-builder --win --publish always",
     "android": "node android-build/android-build.js",
@@ -52,6 +53,9 @@
       "!ANDROID_README.txt",
       "!capacitor.config.json",
       "!build.bat",
+      "!build-pc.js",
+      "!build-error.log",
+      "!build/**",
       "!vendor/mediapipe/**",
       "!vendor/**",
       "!GET_HAND_MODELS.*",
@@ -63,7 +67,7 @@
         "nsis"
       ],
       "icon": "favicon.ico",
-      "signAndEditExecutable": true
+      "signAndEditExecutable": false
     },
     "nsis": {
       "oneClick": false,

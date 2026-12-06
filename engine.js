@@ -1078,7 +1078,8 @@ const S = {objs:[], scripts:[], sdefs:[], progressScripts:[], progressFolders:{}
   playNet: null,
   buildSpeed: 14,
   camSens: 0.0035,
-  noPenetrate: true
+  noPenetrate: true,
+  mobPlaceMode: 'ghost' // موبايل: 'ghost' = تأكيد بالضغط على الجوست · 'check' = تأكيد بعلامة ✓
 };
 const BUILD_SET_KEY = 'hawa_build_settings_v1';
 function loadBuildSettings() {
@@ -1087,9 +1088,10 @@ function loadBuildSettings() {
     if (!raw) return;
     const o = JSON.parse(raw);
     if (o && typeof o === 'object') {
-      if (Number.isFinite(+o.buildSpeed)) S.buildSpeed = Math.max(1, Math.min(60, +o.buildSpeed));
+      if (Number.isFinite(+o.buildSpeed)) S.buildSpeed = Math.max(1, Math.min(100, +o.buildSpeed));
       if (Number.isFinite(+o.camSens)) S.camSens = Math.max(0.0005, Math.min(0.03, +o.camSens));
       if (o.noPenetrate != null) S.noPenetrate = !!o.noPenetrate;
+      if (o.mobPlaceMode === 'ghost' || o.mobPlaceMode === 'check') S.mobPlaceMode = o.mobPlaceMode;
     }
   } catch (_) {}
 }
@@ -1098,11 +1100,25 @@ function saveBuildSettings() {
     localStorage.setItem(BUILD_SET_KEY, JSON.stringify({
       buildSpeed: S.buildSpeed,
       camSens: S.camSens,
-      noPenetrate: !!S.noPenetrate
+      noPenetrate: !!S.noPenetrate,
+      mobPlaceMode: S.mobPlaceMode === 'check' ? 'check' : 'ghost'
     }));
   } catch (_) {}
 }
 loadBuildSettings();
+/* v2.89.58: طريقة تأكيد الوضع على الموبايل (بيتحفظ في ملف المشروع + نسخة احتياطية محلية) */
+function getMobPlaceMode() { return S.mobPlaceMode === 'check' ? 'check' : 'ghost'; }
+function setMobPlaceMode(m) {
+  const v = (m === 'check') ? 'check' : 'ghost';
+  const changed = S.mobPlaceMode !== v;
+  S.mobPlaceMode = v;
+  saveBuildSettings();
+  try { hideMobilePlaceConfirm(); } catch (_) {}
+  if (changed) { try { videoChg(); } catch (_) {} }
+  try { window.dispatchEvent(new CustomEvent('hawa-mobplace-mode', { detail: v })); } catch (_) {}
+  return v;
+}
+try { window.HawaEngineBridge.getMobPlaceMode = getMobPlaceMode; window.HawaEngineBridge.setMobPlaceMode = setMobPlaceMode; } catch (_) {}
 // واجهة صغيرة لوحدة Hawa VBC (hawa-vr-editor.js) — الحالة داخل الـ closure فبنعرضها هنا
 try {
   window.HawaEngine = {
@@ -3095,8 +3111,88 @@ function tipNow(t, ms) {
 let _ghKey = null, _ghObjs = null;
 function ghostUpdate() {
   const gr = ghostRay();
-  /* v215: الشبح (معاينة الوضع) مايظهرش وانت في وضع الاختبار/اللعب داخل البناء */
-  if ((S.mode !== 'build' || S.playEdit) || (S.tool !== 'place' && S.tool !== 'respawn' && S.tool !== 'online_spawn') || !gr) {
+  /* v215: الشبح مايظهرش في وضع اللعب داخل البناء */
+  /* v2.89.60b: على الموبايل الجوست يظهر فقط بعد لمسة (pending) ويتثبت مكانها */
+  if ((S.mode !== 'build' || S.playEdit) || (S.tool !== 'place' && S.tool !== 'respawn' && S.tool !== 'online_spawn') || _mobPendHidden()) {
+    GH.visible = false;
+    _ghKey = null;
+    return;
+  }
+  /* موبايل + pending: ثبّت الشعاع على موضع اللمسة عشان المسار العادي يبني الشكل ويحطه */
+  try {
+    if (typeof MOB !== 'undefined' && MOB.on && MPLACE && MPLACE.pending && MPLACE.pending.sp && MPLACE.pending.sp.ok) {
+      const psp = MPLACE.pending.sp;
+      const px = psp.p[0], py = (psp.yc != null ? psp.yc : psp.p[1]), pz = psp.p[2];
+      // لو مفيش شعاع صالح، نصنع شعاع وهمي من فوق الموضع لتحت عشان castRay يلاقي السطح
+      if (!gr || !gr.origin) {
+        // fall through with synthetic - handled below via force position after build
+      } else {
+        // continue normal path with existing gr (from S.hr / S.tr)
+      }
+    }
+  } catch (_) {}
+  if (!gr) {
+    /* حتى من غير شعاع: لو pending موجود نحط الجوست على إحداثياته مباشرة */
+    try {
+      if (typeof MOB !== 'undefined' && MOB.on && MPLACE && MPLACE.pending && MPLACE.pending.sp && MPLACE.pending.sp.ok) {
+        const info = MPLACE.pending.info || phInfo();
+        const psp = MPLACE.pending.sp;
+        const isR = info.bt === 'respawn' || info.bt === 'online_spawn';
+        const sc = isR ? [.9, .9, .9] : (info.sc || [1, 1, 1]);
+        const y = isR ? psp.p[1] : (psp.yc != null ? psp.yc : psp.p[1]);
+        const contentKey = 'pend:' + info.bt + ':' + (info.def ? info.def.id : '') + ':' + (info.pf || '');
+        if (GH.userData.contentKey !== contentKey) {
+          clearGhChildren();
+          GH.userData.contentKey = contentKey;
+          let shown = false;
+          try {
+            if (info.bt === 'sobj' && info.def) {
+              const full = buildSobjGhost(info.def);
+              if (full) {
+                const clone = full.clone(true);
+                clone.traverse(x => { if (x.isMesh && !(x.userData && x.userData.__placeholder)) { x.visible = true; x.frustumCulled = false; } });
+                applyGhostMats(clone, true);
+                GH.add(clone); shown = true; GH.userData.isFull = true;
+              }
+            } else if (info.pf) {
+              const full = buildPrefabGhost(info.pf);
+              if (full) {
+                const clone = full.clone(true);
+                GH.add(clone); applyGhostMats(clone, true); shown = true; GH.userData.isFull = true;
+              }
+            } else if (info.bt && typeof DEF !== 'undefined' && DEF[info.bt]) {
+              const full = buildBasicGhost(info.bt);
+              if (full) {
+                const clone = full.clone(true);
+                const s = info.sc || DEF[info.bt].s || [1, 1, 1];
+                clone.scale.set(s[0] || 1, s[1] || 1, s[2] || 1);
+                GH.add(clone); applyGhostMats(clone, true); shown = true; GH.userData.isFull = true;
+              }
+            }
+          } catch (e) { console.warn('pend ghost build', e); }
+          if (!shown) {
+            try {
+              const mat = (typeof GHOST_OK !== 'undefined') ? GHOST_OK : null;
+              const geo = (typeof G !== 'undefined' && G.cube) ? G.cube : null;
+              if (geo && mat) {
+                const mesh = new T.Mesh(geo, mat);
+                GH.add(mesh);
+                try {
+                  const ed = new T.LineSegments(new T.EdgesGeometry(geo), new T.LineBasicMaterial({ color: 0xb6ffd9, depthTest: false, transparent: true, opacity: 0.95 }));
+                  ed.renderOrder = 999; ed.userData.__ghostBBox = true; GH.add(ed);
+                } catch (_) {}
+              }
+            } catch (_) {}
+          }
+        }
+        GH.position.set(psp.p[0], y, psp.p[2]);
+        try { GH.scale.set(1, 1, 1); } catch (_) {}
+        GH.visible = true;
+        try { ghostTint(GH, false); } catch (_) {}
+        _ghKey = 'pend|' + psp.p[0] + ',' + y + ',' + psp.p[2];
+        return;
+      }
+    } catch (e) { console.warn('pend ghost pos', e); }
     GH.visible = false;
     _ghKey = null;
     return;
@@ -3438,8 +3534,13 @@ const RC = new T.Raycaster(), ndc = new T.Vector2();
 function ray(e) { const r = cv.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); RC.setFromCamera(ndc, cam); return RC; }
 function rayCenter() { ndc.set(0, 0); RC.setFromCamera(ndc, cam); return RC; }
 
-/** تأكيد الوضع على الموبايل: لمسة = موضع معلق + ✓ فوقه */
-const MPLACE = { pending: null, el: null };
+/** تأكيد الوضع على الموبايل (v2.89.58):
+ *  لمسة = جوست في المكان المحدد (لسه مش متأكد). لمسة في مكان تاني = الجوست بينتقل.
+ *  التأكيد حسب الإعداد S.mobPlaceMode:
+ *   - 'ghost': بالضغط على الجوست نفسه
+ *   - 'check': بزر ✓ فوق الجوست */
+const MPLACE = { pending: null, el: null, raf: 0 };
+function mPlaceMode() { return S.mobPlaceMode === 'check' ? 'check' : 'ghost'; }
 function mPlaceBtn() {
   let el = document.getElementById('mPlaceConfirm');
   if (!el) {
@@ -3459,11 +3560,70 @@ function mPlaceBtn() {
 }
 function hideMobilePlaceConfirm() {
   MPLACE.pending = null;
+  try { if (S._mpHr) { S.hr = null; S._mpHr = false; } } catch (_) {}
   try {
     const el = mPlaceBtn();
     el.classList.remove('show');
     el.style.display = 'none';
   } catch (_) {}
+}
+/* الجوست مايظهرش على الموبايل غير بعد ما تلمس مكان؛ وأي تغيير في الأداة/العنصر يلغي الجوست المعلّق */
+function _mobPendHidden() {
+  try {
+    if (!(typeof MOB !== 'undefined' && MOB.on)) return false;
+    const p = MPLACE.pending;
+    if (p && p.key !== (S.tool + '|' + S.item)) { hideMobilePlaceConfirm(); return true; }
+    return !p;
+  } catch (_) { return false; }
+}
+/* مكان علامة ✓: فوق الجوست وبتتابعه لو الكاميرا اتحركت */
+function mPlaceTrack() {
+  MPLACE.raf = 0;
+  const el = document.getElementById('mPlaceConfirm');
+  const p = MPLACE.pending;
+  if (!el) return;
+  if (!p || mPlaceMode() !== 'check') { el.classList.remove('show'); el.style.display = 'none'; return; }
+  try {
+    const v = new T.Vector3();
+    let ok = false;
+    if (GH && GH.visible) {
+      const bx = new T.Box3().setFromObject(GH);
+      if (!bx.isEmpty()) { v.set((bx.min.x + bx.max.x) / 2, bx.max.y, (bx.min.z + bx.max.z) / 2); ok = true; }
+    }
+    if (!ok) v.set(p.sp.p[0], p.sp.p[1] + 1, p.sp.p[2]);
+    v.project(cam);
+    const r = cv.getBoundingClientRect();
+    if (v.z < 1) {
+      let x = r.left + (v.x * 0.5 + 0.5) * r.width, y = r.top + (-v.y * 0.5 + 0.5) * r.height;
+      x = Math.max(r.left + 26, Math.min(r.right - 26, x));
+      y = Math.max(r.top + 64, Math.min(r.bottom - 14, y));
+      el.style.left = x + 'px'; el.style.top = y + 'px';
+      el.style.display = 'flex'; el.classList.add('show');
+    } else { el.classList.remove('show'); el.style.display = 'none'; }
+  } catch (_) {}
+  MPLACE.raf = requestAnimationFrame(mPlaceTrack);
+}
+/* هل اللمسة على الجوست؟ (ضربة شعاع على الجوست، أو قريبة من مركزه على الشاشة) */
+function tapHitsGhost(e) {
+  try {
+    if (!GH || !GH.visible) return false;
+    const hits = ray(e).intersectObject(GH, true);
+    for (const h of hits) {
+      let o = h.object, vis = true;
+      while (o) { if (o.visible === false) { vis = false; break; } o = o.parent; }
+      if (vis) return true;
+    }
+    const bx = new T.Box3().setFromObject(GH);
+    if (!bx.isEmpty()) {
+      const c = bx.getCenter(new T.Vector3()).project(cam);
+      if (c.z < 1) {
+        const r = cv.getBoundingClientRect();
+        const sx = r.left + (c.x * 0.5 + 0.5) * r.width, sy = r.top + (-c.y * 0.5 + 0.5) * r.height;
+        if (Math.hypot(e.clientX - sx, e.clientY - sy) < 38) return true;
+      }
+    }
+  } catch (_) {}
+  return false;
 }
 function projectWorldToScreen(pos) {
   const v = new T.Vector3(pos[0], pos[1], pos[2]);
@@ -3475,10 +3635,46 @@ function projectWorldToScreen(pos) {
     ok: v.z < 1
   };
 }
-function showMobilePlaceConfirm(info, sp) {
-  /* v2.89.42: وضع مباشر على الموبايل — بدون ✓/✗، والكائن بيتحدد تلقائياً */
-  MPLACE.pending = { info, sp };
-  confirmMobilePlace();
+function showMobilePlaceConfirm(info, sp, r) {
+  /* v2.89.58/60b: لمسة = جوست معلّق. التأكيد بالضغط على الجوست أو ✓ */
+  const first = !MPLACE.pending;
+  MPLACE.pending = { info, sp, key: S.tool + '|' + S.item };
+  try { if (r) { S.hr = (r.clone ? r.clone() : r); S._mpHr = true; } } catch (_) {}
+  try {
+    // ثبّت S.tr على مركز الشاشة المسقط من الموضع عشان ghostRay يلاقي حاجة
+    if (sp && sp.p && cv) {
+      const v = new T.Vector3(sp.p[0], (sp.yc != null ? sp.yc : sp.p[1]) + 0.5, sp.p[2]);
+      v.project(cam);
+      const rect = cv.getBoundingClientRect();
+      S.tr = {
+        x: rect.left + (v.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-v.y * 0.5 + 0.5) * rect.height
+      };
+    }
+  } catch (_) {}
+  _ghKey = null; S.dirty = 1;
+  if (S.playEdit) { confirmMobilePlace(); return; }
+  try { ghostUpdate(); } catch (_) {}
+  // إعادة محاولة في الفريم الجاي لو الشكل لسه مش ظاهر
+  try {
+    requestAnimationFrame(function () {
+      try { ghostUpdate(); } catch (_) {}
+      try { if (GH && MPLACE.pending && MPLACE.pending.sp) {
+        const psp = MPLACE.pending.sp;
+        const y = (psp.yc != null ? psp.yc : psp.p[1]);
+        GH.position.set(psp.p[0], y, psp.p[2]);
+        GH.visible = true;
+      } } catch (_) {}
+      try { S.dirty = 1; } catch (_) {}
+    });
+  } catch (_) {}
+  if (mPlaceMode() === 'check') {
+    if (!MPLACE.raf) MPLACE.raf = requestAnimationFrame(mPlaceTrack);
+    mPlaceTrack();
+  } else {
+    try { const el = document.getElementById('mPlaceConfirm'); if (el) { el.classList.remove('show'); el.style.display = 'none'; } } catch (_) {}
+    if (first) { try { tip('👆 اضغط على الجوست للتأكيد — أو المس مكان تاني لنقله'); } catch (_) {} }
+  }
 }
 function confirmMobilePlace() {
   const p = MPLACE.pending;
@@ -3488,6 +3684,12 @@ function confirmMobilePlace() {
   if (!sp || !sp.ok) return tip('⚠ المكان مشغول');
   const o = placeNow(info, sp.p); if (!o) return;
   try { if (S.playEdit) injectLiveObject(o); } catch (_) {}
+  /* v2.89.57: وضع مستمر — الأداة بتفضل شغالة والكائن مابيتحددش، لحد ما تدوس «إلغاء الوضع» */
+  if (S.tool === 'place' && window.HawaMobPlace && window.HawaMobPlace.active()) {
+    try { hier(); chg(); S.dirty = 1; } catch (_) {}
+    try { tip('✔ اتحط — كمّل أو اضغط «إلغاء الوضع»'); } catch (_) {}
+    return;
+  }
   sel((o.type === 'respawn' || o.type === 'online_spawn') ? null : o.id); hier(); chg();
   /* v2.89.43: زي Hawa Video — بعد الوضع يتحدد الكائن وتظهر محاور التحريك عليه */
   try { if (o.type !== 'respawn' && o.type !== 'online_spawn') { setTool('select'); setGz('move'); sel(o.id); } } catch (_) {}
@@ -3505,8 +3707,7 @@ function tryMobilePlaceOrSelect(e) {
   if (!h) { tip('⚠ المس سطح (أرض أو كائن)'); return true; }
   const sp = spotFor(info, h);
   if (!sp.ok) { tip('⚠ المكان مشغول'); return true; }
-  showMobilePlaceConfirm(info, sp);
-  
+  showMobilePlaceConfirm(info, sp, r);
   return true;
 }
 function clickCenter() {
@@ -3518,8 +3719,7 @@ function clickCenter() {
       if (!h) return tip('⚠ وجّه على سطح');
       const sp = spotFor(info, h);
       if (!sp.ok) return tip('⚠ المكان مشغول');
-      showMobilePlaceConfirm(info, sp);
-      
+      showMobilePlaceConfirm(info, sp, r);
       return;
     }
     const info = phInfo(), h = castRay(r);
@@ -4635,6 +4835,8 @@ function click(e) {
     return;
   }
   if (S.tool === 'place' || S.tool === 'respawn' || S.tool === 'online_spawn') {
+    /* v2.89.58: موبايل — لمسة على الجوست المعلّق = تأكيد (في وضع «الضغط على الكائن») */
+    try { if (typeof MOB !== 'undefined' && MOB.on && MPLACE.pending && mPlaceMode() === 'ghost' && tapHitsGhost(e)) { confirmMobilePlace(); return; } } catch (_) {}
     const info = phInfo(), h = castRay(r);
     if (!h) return tip('⚠ اضغط على سطح (أرض أو كائن)');
     const sp = spotFor(info, h);
@@ -4645,8 +4847,7 @@ function click(e) {
       return tip('⚠ المكان مشغول — اختار مكان فاضي');
     }
     if (typeof MOB !== 'undefined' && MOB.on) {
-      showMobilePlaceConfirm(info, sp);
-      
+      showMobilePlaceConfirm(info, sp, r);
       return;
     }
     const o = placeNow(info, sp.p); if (!o) return;
@@ -4993,7 +5194,14 @@ cv.addEventListener('pointerup', e => {
   }
   if (drag) { endDrag(true); return; }
   
-  if (m.b === 0 && m.moved < 5 && !(typeof MOB !== 'undefined' && MOB.on && e.pointerType === 'touch')) click(e);
+  if (m.b === 0 && m.moved < 5) {
+    // v2.89.60: على الموبايل لمسة الوضع لازم تمر على click عشان الجوست يتثبت/ينتقل/يتأكد
+    const mobTouch = !!(typeof MOB !== 'undefined' && MOB.on && e.pointerType === 'touch');
+    if (!mobTouch) click(e);
+    else if (S.tool === 'place' || S.tool === 'respawn' || S.tool === 'online_spawn') {
+      try { click(e); } catch (_) {}
+    }
+  }
 });
 cv.addEventListener('wheel', e => {
   if (hvVideoActive()) return;
@@ -5270,7 +5478,7 @@ function openBuildSettings() {
       <h3><span>⚙</span> إعدادات البناء</h3>
       <div class="bs-row">
         <label>سرعة الباني <b id="bsSpdVal">14</b></label>
-        <input type="range" id="bsSpeed" min="2" max="40" step="1" value="14">
+        <input type="range" id="bsSpeed" min="2" max="100" step="1" value="14">
       </div>
       <div class="bs-row">
         <label>حساسية الكاميرا <b id="bsSensVal">0.0035</b></label>
@@ -5282,6 +5490,14 @@ function openBuildSettings() {
           <div style="font-size:11px;color:#8a8498;margin-top:2px">مفعّل: الجوست يقف على الكائنات الصلبة ولا يخترقها</div>
         </div>
         <div class="bs-sw"><i></i></div>
+      </div>
+      <div class="bs-row bs-mobonly" id="bsMobPlace">
+        <label>طريقة تأكيد الوضع (موبايل)</label>
+        <div class="bs-seg" role="radiogroup" aria-label="طريقة تأكيد الوضع">
+          <button type="button" data-mpm="check" role="radio" aria-checked="false">✓ وضع والتأكيد بعلامة صح</button>
+          <button type="button" data-mpm="ghost" role="radio" aria-checked="false">👆 وضع والتأكيد بالضغط على الكائن</button>
+        </div>
+        <div class="bs-seg-hint" id="bsMobPlaceHint"></div>
       </div>
       <p class="bs-hint">عدم الاختراق مفعّل: الجوست والماوس يقفوا فوق أي كائن صلب ولا يخترقوه، والكائنات الجديدة تبقى صلبة. تفعيل الاختراق: الجوست يخترق الكائنات ويتحط في الهواء.</p>
       <div class="bs-actions">
@@ -5297,7 +5513,7 @@ function openBuildSettings() {
     const sens = ov.querySelector('#bsSens');
     const noPen = ov.querySelector('#bsNoPen');
     const sync = () => {
-      const sp = Math.max(2, Math.min(40, +S.buildSpeed || 14));
+      const sp = Math.max(2, Math.min(100, +S.buildSpeed || 14));
       const se = Math.max(0.0005, Math.min(0.02, +S.camSens || 0.0035));
       spd.value = String(Math.round(sp));
       sens.value = String(Math.round(se * 10000));
@@ -5305,9 +5521,22 @@ function openBuildSettings() {
       ov.querySelector('#bsSensVal').textContent = se.toFixed(4);
       noPen.classList.toggle('on', !!S.noPenetrate);
       noPen.setAttribute('aria-checked', S.noPenetrate ? 'true' : 'false');
+      const mpm = getMobPlaceMode();
+      ov.querySelectorAll('#bsMobPlace [data-mpm]').forEach(b => {
+        const on = b.dataset.mpm === mpm;
+        b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+      const mh = ov.querySelector('#bsMobPlaceHint');
+      if (mh) mh.textContent = mpm === 'check'
+        ? 'بتلمس مكان فيظهر الجوست وفوقه علامة ✓؛ اضغط ✓ للتأكيد، ولو لمست مكان تاني الجوست بينتقل.'
+        : 'بتلمس مكان فيظهر الجوست؛ اضغط على الجوست نفسه للتأكيد، ولو لمست مكان تاني بينتقل.';
     };
+    ov.querySelectorAll('#bsMobPlace [data-mpm]').forEach(b => b.addEventListener('click', () => {
+      setMobPlaceMode(b.dataset.mpm); sync();
+      tip(b.dataset.mpm === 'check' ? '✔ التأكيد بعلامة ✓' : '✔ التأكيد بالضغط على الكائن');
+    }));
     spd.addEventListener('input', () => {
-      S.buildSpeed = Math.max(2, Math.min(40, +spd.value || 14));
+      S.buildSpeed = Math.max(2, Math.min(100, +spd.value || 14));
       ov.querySelector('#bsSpdVal').textContent = String(Math.round(S.buildSpeed));
       saveBuildSettings();
     });
@@ -5327,6 +5556,7 @@ function openBuildSettings() {
       S.buildSpeed = 14;
       S.camSens = 0.0035;
       S.noPenetrate = true;
+      setMobPlaceMode('ghost');
       saveBuildSettings();
       sync();
       tip('✔ تم استرجاع الافتراضي الطبيعي');
@@ -5370,6 +5600,14 @@ function cancelPlacing() {
 function setTool(t) {
   S.tool = t;
   try { hideMobilePlaceConfirm(); } catch (_) {}
+  /* v2.89.57: موبايل — وضع مستمر: القائمة تتقفل + زر «إلغاء الوضع»؛ أي أداة تانية تنهي الجلسة */
+  try {
+    if (typeof MOB !== 'undefined' && MOB.on && window.HawaMobPlace) {
+      if ((t === 'place' || t === 'respawn' || t === 'online_spawn') && (S.mode === 'build' || S.playEdit)) {
+        window.HawaMobPlace.begin(function () { try { cancelPlacing(); } catch (_) {} try { sel(null); } catch (_) {} try { hier(); } catch (_) {} });
+      } else window.HawaMobPlace.end();
+    }
+  } catch (_) {}
   try { hideMobileDupConfirm(); } catch (_) {}
   
   if (S._spReopen && t !== 'respawn' && t !== 'online_spawn') {
@@ -5404,7 +5642,9 @@ function setTool(t) {
     S.hr = null;
     try { if (GH) GH.visible = false; } catch (_) {}
   }
-  cats(); sList();
+  /* v2.89.58: لو كنت جوه قسم (الأساسيات مثلاً) نرجّع نفس القسم مش قائمة الأقسام */
+  try { if (_secOpen >= 0) renderCatItems(); else cats(); } catch (_) { cats(); }
+  sList();
 }
 function setSec(s, force) {
   const B = document.body;
@@ -15445,7 +15685,7 @@ const StoreFS = {
     if (data) {
       for (const k of [
         'playNet','roomMinEnabled','roomFillExact','roomMinPlayers','roomMinPlayersSetting',
-        'snap','showCoord','gridVisible','player','builderCam','projName',
+        'snap','mobPlaceMode','showCoord','gridVisible','player','builderCam','projName',
         'padGame','progressEnabled','progressRequireUpload','progressScripts','progressFolders','progressPid','vr'
       ]) {
         if (data[k] != null) persist[k] = data[k];
@@ -15564,6 +15804,7 @@ const StoreFS = {
       roomMinPlayersSetting: lean.roomMinPlayersSetting != null ? +lean.roomMinPlayersSetting
         : (lean.roomMinPlayers != null ? +lean.roomMinPlayers : undefined),
       snap: (lean.snap === 0 || lean.snap === .25 || lean.snap === .5 || lean.snap === 1) ? lean.snap : undefined,
+      mobPlaceMode: (lean.mobPlaceMode === 'ghost' || lean.mobPlaceMode === 'check') ? lean.mobPlaceMode : undefined,
       showCoord: lean.showCoord != null ? !!lean.showCoord : undefined,
       gridVisible: lean.gridVisible != null ? !!lean.gridVisible : undefined,
       padGame: lean.padGame != null ? !!lean.padGame : undefined,
@@ -16441,6 +16682,7 @@ function projectPersistFields(lean) {
     padGame: !!S.padGame,
     // —— شبكة البناء ——
     snap: (S.snap === 0 || S.snap === .25 || S.snap === .5 || S.snap === 1) ? S.snap : .5,
+    mobPlaceMode: getMobPlaceMode(),
     showCoord: !!S.showCoord,
     gridVisible: gridOn,
     // —— قسم التقدم ——
@@ -16501,6 +16743,7 @@ function applyProjectPersistFields(d) {
       if (el) el.textContent = S.snap ? String(S.snap) : 'حر';
     } catch (_) {}
   }
+  if (d.mobPlaceMode === 'ghost' || d.mobPlaceMode === 'check') { S.mobPlaceMode = d.mobPlaceMode; try { saveBuildSettings(); } catch (_) {} }
   if (d.showCoord != null) {
     S.showCoord = !!d.showCoord;
     try {
@@ -17849,7 +18092,7 @@ head (إطار الراس):
 function autoText(extraCtx, secOverride) {
   const sec = secOverride || (S.mode === 'play' ? 'play' : S.section);
   const names = { play: 'play', prog: 'prog', sobj: 'sobj', objects: 'objects' };
-  const sm = o => `id=${o.id} name=${o.name} type=${o.type} pos=[${o.pos.map(v => +v.toFixed(2))}] rot=[${o.rot.map(v => +v.toFixed(1))}] scl=[${o.scl.map(v => +v.toFixed(2))}] color=${o.color}${o.hidden ? ' hidden' : ''}${o.scripts && o.scripts.length ? ' scripts=' + o.scripts.join(',') : ''}`;
+  const sm = o => `id=${o.id} name=${o.name} type=${o.type} pos=[${o.pos.map(v => +v.toFixed(2))}] rot=[${o.rot.map(v => +v.toFixed(1))}] scl=[${o.scl.map(v => +v.toFixed(2))}] color=${o.color}${o.hidden ? ' hidden' : ''}${o.scripts && o.scripts.length ? ' scripts=' + o.scripts.join(',') : ''}${o.grp != null ? ' group=' + o.grp : ''}${o.def != null ? ' def=' + o.def : ''}${o.solid ? ' solid' : ''}`;
   const mobile = !!(typeof MOB !== 'undefined' && MOB.on);
   const netMode = S.playNet === 'online' ? 'online' : (S.playNet === 'offline' ? 'offline' : 'unset');
   const _phoneNow = (typeof isMobileDevice === 'function') ? isMobileDevice() : false;
@@ -17996,6 +18239,8 @@ game.key يقرأ الكيبورد الحقيقي. على الموبايل نف�
   } catch (_) {}
 
   t += `objs:\n${S.objs.map(sm).join('\n') || '(empty)'}\n\n`;
+  /* v2.89.57: المجموعات (كل مجموعة بإسمها الحالي بعد أي إعادة تسمية + تداخلها + مكوناتها بمواقعها وأكوادها) */
+  try { t += groupsBlock(sm); } catch (e) { t += '\n=== GROUPS (تعذّر القراءة: ' + (e && e.message || e) + ') ===\n\n'; }
   /* فهرس أسماء الملفات الحالية (بعد أي تسمية/إعادة تسمية) + الروابط */
   try {
     t += `\n=== FILE_NAME_INDEX (أسماء الملفات الحالية — استخدمها حرفياً) ===\n`;
@@ -18049,6 +18294,45 @@ game.key يقرأ الكيبورد الحقيقي. على الموبايل نف�
     t += `function scenario/onStart/onUpdate — الموضع pos/yaw يُحفظ تلقائياً كل ثانية.\n`;
   }
   return { sec, t: t + coordBlock() };
+}
+
+function groupsBlock(sm) {
+  const G = (S.groups || []).filter(g => g && g.id != null);
+  let t = `=== GROUPS (${G.length}) — المجموعات الحالية بأسمائها بعد أي إعادة تسمية ===\n`;
+  if (!G.length) return t + '(none)\n\n';
+  const byId = new Map(G.map(g => [String(g.id), g]));
+  const kids = pid => G.filter(g => (g.parent == null ? null : String(g.parent)) === pid);
+  const depthOf = g => { let d = 0, c = g, n = 0; while (c && c.parent != null && n++ < 50) { c = byId.get(String(c.parent)); d++; } return d; };
+  const scr = id => (S.scripts || []).find(x => x && String(x.id) === String(id));
+  const seenCode = new Set();
+  const dump = (g, ind) => {
+    const mem = S.objs.filter(o => o.grp != null && String(o.grp) === String(g.id));
+    t += `${ind}[GROUP id=${g.id} name="${g.name}"${g.parent != null ? ' parent=' + g.parent : ''}${g.cmp ? ' prefab' : ''}${g.open === false ? ' collapsed' : ''} members=${mem.length}]\n`;
+    for (const o of mem) {
+      t += `${ind}  - ${sm(o)}\n`;
+      try { if (o.p && Object.keys(o.p).length) t += `${ind}    params=${JSON.stringify(o.p).slice(0, 600)}\n`; } catch (_) {}
+      if (o.def != null) {
+        const d = (S.sdefs || []).find(x => x && String(x.id) === String(o.def));
+        if (d) {
+          t += `${ind}    sdef="${d.name}" id=${d.id}\n`;
+          const k = 'd' + d.id;
+          if (!seenCode.has(k)) { seenCode.add(k); t += `${ind}    --- كود الكائن البرمجي «${d.name}» ---\n${String(d.code || '')}\n${ind}    --- نهاية ---\n`; }
+        }
+      }
+      for (const sid of (o.scripts || [])) {
+        const sc = scr(sid); if (!sc) continue;
+        const k = 's' + sc.id;
+        if (!seenCode.has(k)) { seenCode.add(k); t += `${ind}    --- كود ملف البرمجة «${sc.name}» ---\n${String(sc.code || '')}\n${ind}    --- نهاية ---\n`; }
+        else t += `${ind}    (ملف البرمجة «${sc.name}» مذكور كوده أعلاه)\n`;
+      }
+    }
+    for (const c of kids(String(g.id))) dump(c, ind + '  ');
+  };
+  const roots = G.filter(g => g.parent == null || !byId.has(String(g.parent)));
+  for (const g of roots) dump(g, '');
+  const loose = S.objs.filter(o => o.grp == null || !byId.has(String(o.grp))).length;
+  t += `objects_without_group=${loose}\n\n`;
+  return t;
 }
 
 function coordBlock() {
@@ -21310,11 +21594,54 @@ function _obContains(ob, x, z) {
   const dx = x - ob.cx, dz = z - ob.cz;
   return Math.abs(dx * ob.ux + dz * ob.uz) <= ob.hx && Math.abs(dx * ob.vx + dz * ob.vz) <= ob.hz;
 }
+/* ===== v2.89.57: صندوق لمس ثلاثي الأبعاد (OBB كامل) — بيلف مع الكائن في أي اتجاه (ميل X/Z كمان) =====
+ * ob3 = {c:[x,y,z], a:[[ux,uy,uz],[vx,vy,vz],[wx,wy,wz]], h:[hx,hy,hz]} — محاور الهيكل نفسها ونص الأبعاد المحلية. */
+function _mkOb3(e, lcx, lcy, lcz, lhx, lhy, lhz) {
+  const sx = Math.hypot(e[0], e[1], e[2]), sy = Math.hypot(e[4], e[5], e[6]), sz = Math.hypot(e[8], e[9], e[10]);
+  if (!(sx > 1e-9 && sy > 1e-9 && sz > 1e-9)) return null;
+  return {
+    c: [e[0] * lcx + e[4] * lcy + e[8] * lcz + e[12], e[1] * lcx + e[5] * lcy + e[9] * lcz + e[13], e[2] * lcx + e[6] * lcy + e[10] * lcz + e[14]],
+    a: [[e[0] / sx, e[1] / sx, e[2] / sx], [e[4] / sy, e[5] / sy, e[6] / sy], [e[8] / sz, e[9] / sz, e[10] / sz]],
+    h: [Math.abs(lhx) * sx, Math.abs(lhy) * sy, Math.abs(lhz) * sz]
+  };
+}
+/** كرة (x,y,z,r) × OBB ثلاثي: بترجّع {nx,ny,nz,pen} أو null */
+function _ob3Sphere(o, x, y, z, r) {
+  const dx = x - o.c[0], dy = y - o.c[1], dz = z - o.c[2];
+  const l = [0, 0, 0], q = [0, 0, 0];
+  for (let i = 0; i < 3; i++) { const a = o.a[i]; l[i] = dx * a[0] + dy * a[1] + dz * a[2]; q[i] = Math.max(-o.h[i], Math.min(o.h[i], l[i])); }
+  const ex = l[0] - q[0], ey = l[1] - q[1], ez = l[2] - q[2], d2 = ex * ex + ey * ey + ez * ez;
+  let n;
+  if (d2 > 1e-12) {
+    const d = Math.sqrt(d2); if (d >= r) return null;
+    n = [ex / d, ey / d, ez / d];
+    const pen = r - d;
+    return {nx: n[0] * o.a[0][0] + n[1] * o.a[1][0] + n[2] * o.a[2][0], ny: n[0] * o.a[0][1] + n[1] * o.a[1][1] + n[2] * o.a[2][1], nz: n[0] * o.a[0][2] + n[1] * o.a[1][2] + n[2] * o.a[2][2], pen};
+  }
+  // المركز جوه الصندوق: اطلع من أقرب وش
+  let bi = 0, bp = Infinity, sg = 1;
+  for (let i = 0; i < 3; i++) { const pn = o.h[i] - Math.abs(l[i]); if (pn < bp) { bp = pn; bi = i; sg = l[i] < 0 ? -1 : 1; } }
+  const a = o.a[bi];
+  return {nx: a[0] * sg, ny: a[1] * sg, nz: a[2] * sg, pen: bp + r};
+}
+/** أعلى نقطة على OBB تحت (x,z) لحد fromY (للأسطح المايلة) */
+function _ob3TopAt(o, x, z, topY) {
+  const ox = x - o.c[0], oy = topY - o.c[1], oz = z - o.c[2];
+  let t0 = 0, t1 = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const a = o.a[i], p0 = ox * a[0] + oy * a[1] + oz * a[2], dd = -a[1];
+    if (Math.abs(dd) < 1e-9) { if (Math.abs(p0) > o.h[i]) return null; continue; }
+    let ta = (-o.h[i] - p0) / dd, tb = (o.h[i] - p0) / dd; if (ta > tb) { const tt = ta; ta = tb; tb = tt; }
+    if (ta > t0) t0 = ta; if (tb < t1) t1 = tb; if (t0 > t1) return null;
+  }
+  return topY - t0;
+}
 function aabb(m) {
   const e = m.matrix.elements;
   const hx = .5 * (Math.abs(e[0]) + Math.abs(e[4]) + Math.abs(e[8])), hy = .5 * (Math.abs(e[1]) + Math.abs(e[5]) + Math.abs(e[9])), hz = .5 * (Math.abs(e[2]) + Math.abs(e[6]) + Math.abs(e[10]));
   const b = {x0: e[12] - hx, x1: e[12] + hx, y0: e[13] - hy, y1: e[13] + hy, z0: e[14] - hz, z1: e[14] + hz, cx: e[12], cy: e[13], cz: e[14]};
   const ob = _mkOb(e, 0, 0, 0, .5, .5); if (ob) b.ob = ob;
+  else { const o3 = _mkOb3(e, 0, 0, 0, .5, .5, .5); if (o3) b.ob3 = o3; }
   return b;
 }
 /** الأسطوانة والكرة: تصادم دايري (نصف قطر) بدل المربع اللي حواليها */
@@ -21366,6 +21693,7 @@ function shapeMeshWorldBox(n) {
   /* v248: الجزء المتلف بياخد مستطيل بيلف معاه بدل الصندوق المربع الكبير */
   const ob = _mkOb(n.matrixWorld.elements, (gb.min.x + gb.max.x) / 2, (gb.min.y + gb.max.y) / 2, (gb.min.z + gb.max.z) / 2, (gb.max.x - gb.min.x) / 2, (gb.max.z - gb.min.z) / 2);
   if (ob) out.ob = ob;
+  else { const o3 = _mkOb3(n.matrixWorld.elements, (gb.min.x + gb.max.x) / 2, (gb.min.y + gb.max.y) / 2, (gb.min.z + gb.max.z) / 2, (gb.max.x - gb.min.x) / 2, (gb.max.y - gb.min.y) / 2, (gb.max.z - gb.min.z) / 2); if (o3) out.ob3 = o3; }
   return out;
 }
 /** صناديق الشكل المرئي بس. forCollide: المجسمات noCollide تتشال من التصادم (وتفضل في اللمس).
@@ -21448,6 +21776,12 @@ function partTouchesPlayer(p, pb, pad) {
     // v248: لمس على المستطيل اللي بيلف مع الكائن
     if (p.y1 + e < pb.y0 || p.y0 - e > pb.y1) return false;
     return _obHitCircle(p.ob, pb.cx, pb.cz, Math.max(pb.x1 - pb.x0, pb.z1 - pb.z0) / 2 + e);
+  }
+  if (p.ob3 && !p.round) {
+    // v2.89.57: لمس على الصندوق المايل اللي بيلف مع الكائن (كرات على طول جسم اللاعب)
+    const rr = Math.max(pb.x1 - pb.x0, pb.z1 - pb.z0) / 2 + e, py0 = pb.y0, ph = pb.y1 - pb.y0;
+    for (let k = 0; k <= 3; k++) { if (_ob3Sphere(p.ob3, pb.cx, py0 + ph * k / 3, pb.cz, rr + 1e-4)) return true; }
+    return false;
   }
   if (p.round) {
     const rr = p.R + Math.min(pb.x1 - pb.x0, pb.z1 - pb.z0) / 2 + e;
@@ -23569,15 +23903,20 @@ function refreshPreviewsOf(defId) { invalidateGhostCache(defId); for (const o of
 
 const STEP_UP = .5, MAX_TILT = .5;
 function surfaceY(rt, x, z, fromY, self, rise = 1.2) {
-  let best = -Infinity; // -Infinity = مفيش سطح لمس تحت النقطة (فراغ) const w = new T.Vector3(), q = new T.Vector3();
+  let best = -Infinity; // -Infinity = مفيش سطح لمس تحت النقطة (فراغ)
+  const w = new T.Vector3(), q = new T.Vector3();
   const a = rt.hash.get(Math.floor(x / CELL) * 100003 + Math.floor(z / CELL));
   if (a) for (const b of a) {
     if (b.ramp) {
       q.set(x, fromY, z).applyMatrix4(b.inv);
       if (Math.abs(q.x) <= .5 && Math.abs(q.z) <= .5) { w.set(q.x, q.z, q.z).applyMatrix4(b.m); if (w.y <= fromY + rise && w.y > best) best = w.y; }
+    } else if (b.ob3 && !b.round) {
+      const ty = _ob3TopAt(b.ob3, x, z, fromY + rise);
+      if (ty != null && ty <= fromY + rise + 1e-6 && ty > best) best = ty;
     } else if ((b.round ? roundHit(b, x, z) : (b.ob ? _obContains(b.ob, x, z) : (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1))) && b.y1 <= fromY + rise && b.y1 > best) best = b.y1;
   }
-  for (const b of rt.dyn) if (!b.hid && b.mesh !== self && x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && (!b.ob || _obContains(b.ob, x, z)) && b.y1 <= fromY + rise && b.y1 > best) best = b.y1;
+  for (const b of rt.dyn) if (b.ob3 && !b.round && !b.hid && b.mesh !== self) { const ty = _ob3TopAt(b.ob3, x, z, fromY + rise); if (ty != null && ty <= fromY + rise + 1e-6 && ty > best) best = ty; }
+  for (const b of rt.dyn) if (!b.ob3 && !b.hid && b.mesh !== self && x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && (!b.ob || _obContains(b.ob, x, z)) && b.y1 <= fromY + rise && b.y1 > best) best = b.y1;
   return best;
 }
 
@@ -28093,7 +28432,7 @@ function play(dt) {
     }
     if (!_finiteBox(n)) continue;
     const dx = n.cx - (b.cx ?? n.cx), dy = n.cy - (b.cy ?? n.cy), dz = n.cz - (b.cz ?? n.cz);
-    Object.assign(b, n); b.ob = n.ob || null; b.dx = dx; b.dy = dy; b.dz = dz;
+    Object.assign(b, n); b.ob = n.ob || null; b.ob3 = n.ob3 || null; b.dx = dx; b.dy = dy; b.dz = dz;
   }
   try { updateTouchEvents(rt, dt); } catch (_) {}
   if (rt.gnd && rt.gnd.dyn) { p.x += rt.gnd.dx; p.y += rt.gnd.dy; p.z += rt.gnd.dz; }
@@ -28143,6 +28482,7 @@ function play(dt) {
           else { const n = dd || 1e-4, nx = dx / n, nz = dz / n; p.x = b.cx + nx * R; p.z = b.cz + nz * R; if (ax === 0) v.x = 0; else v.z = 0; }
           continue;
         }
+        if (b.ob3 && !b.ramp) continue; /* v2.89.57: الصندوق المايل بيتحل بعد الحلقة بكرات */
         if (b.ob && !b.ramp) {
           /* v248: التصادم على مستطيل بيلف مع الكائن (مش مربع محاذي للمحاور) */
           if (p.y + h <= b.y0 || p.y >= b.y1) continue;
@@ -28171,6 +28511,19 @@ function play(dt) {
       }
     };
     p.x += v.x * dt; hit(0); p.z += v.z * dt; hit(2); py = p.y; p.y += v.y * dt; hit(1);
+    /* v2.89.57: أسطح/حوائط مايلة (لف X/Z) — كرات على جسم اللاعب ضد صندوق بيلف مع الهيكل */
+    for (let it = 0; it < 2; it++) for (const b of L) {
+      if (!b.ob3 || b.ramp || b.round || b.hid) continue;
+      if (b.sub || b.mesh) { const mm = b.mesh; if (mm && mm.userData && mm.userData.noPlayerBlock) continue; }
+      const hs = [r, Math.max(r, h / 2), Math.max(r, h - r)];
+      for (const yy of hs) {
+        const c = _ob3Sphere(b.ob3, p.x, p.y + yy, p.z, r); if (!c) continue;
+        p.x += c.nx * c.pen; p.y += c.ny * c.pen; p.z += c.nz * c.pen;
+        const vn = v.x * c.nx + v.y * c.ny + v.z * c.nz;
+        if (vn < 0) { v.x -= vn * c.nx; v.y -= vn * c.ny; v.z -= vn * c.nz; }
+        if (c.ny > .5) { rt.gr = true; rt.gnd = b; if (v.y < 0) v.y = 0; }
+      }
+    }
     if (v.y <= .5) {
       const q = new T.Vector3(), w = new T.Vector3();
       for (const b of L) { if (!b.ramp) continue; q.copy(p).applyMatrix4(b.inv); if (Math.abs(q.x) <= .5 && Math.abs(q.z) <= .5) { w.set(q.x, q.z, q.z).applyMatrix4(b.m); if (p.y <= w.y + .35 && p.y >= w.y - 1.2) { p.y = w.y; v.y = 0; rt.gr = true; } } }
@@ -29508,13 +29861,25 @@ const MOB = {
           this.lookTouch.moved += Math.abs(dx) + Math.abs(dy);
           this.lookTouch.x = t.clientX;
           this.lookTouch.y = t.clientY;
-          // لف من مكان الكاميرا الحالي (زي نظرة لاعب) مش دوران حول نقطة الصفر/الهدف
-          try { lookAround(dx * 1.35, dy * 1.35); } catch (_) {
-            OB.yaw -= dx * 0.005;
-            OB.pitch = clamp(OB.pitch + dy * 0.005, -1.5, 1.5);
-            camUpdate();
+          // أثناء أداة الوضع: متنقلش الكاميرا على الحركة البسيطة عشان اللمسة تتحسب وضع مش لف
+          const placingNow = (S.tool === 'place' || S.tool === 'respawn' || S.tool === 'online_spawn');
+          if (placingNow) {
+            S.tr = { x: t.clientX, y: t.clientY }; S.tapArm = null; S.dirty = 1;
+            // لف الكاميرا فقط لو السحب واضح
+            if (this.lookTouch.moved > 24) {
+              try { lookAround(dx * 1.35, dy * 1.35); } catch (_) {
+                OB.yaw -= dx * 0.005;
+                OB.pitch = clamp(OB.pitch + dy * 0.005, -1.5, 1.5);
+                camUpdate();
+              }
+            }
+          } else {
+            try { lookAround(dx * 1.35, dy * 1.35); } catch (_) {
+              OB.yaw -= dx * 0.005;
+              OB.pitch = clamp(OB.pitch + dy * 0.005, -1.5, 1.5);
+              camUpdate();
+            }
           }
-          if (S.tool === 'place' || S.tool === 'respawn' || S.tool === 'online_spawn') { S.tr = { x: t.clientX, y: t.clientY }; S.tapArm = null; }
           e.preventDefault();
         }
       }
@@ -29534,14 +29899,16 @@ const MOB = {
             const t = e.changedTouches[i];
             this.lookTouch = null;
             this.buildTouch = null;
-            if (bt.moved < 5 && !bt.multi && performance.now() - bt.t < 260) {
-              const placing = !S.pick && (S.tool === 'place' || S.tool === 'respawn' || S.tool === 'online_spawn');
+            // v2.89.60: عتبة أكبر للوضع عشان الارتعاش البسيط ما يمنعش الجوست
+            const placing = !S.pick && (S.tool === 'place' || S.tool === 'respawn' || S.tool === 'online_spawn');
+            const moveLim = placing ? 40 : 5;
+            const timeLim = placing ? 700 : 260;
+            if (bt.moved < moveLim && !bt.multi && performance.now() - bt.t < timeLim) {
               if (placing) {
                 const pt = { x: t.clientX, y: t.clientY };
                 S.tr = pt; S.dirty = 1;
                 try {
                   const fake = { clientX: t.clientX, clientY: t.clientY, button: 0 };
-                  // click → مسار الموبايل يعرض ✓ فوق الموضع
                   click(fake);
                 } catch (_) {}
               } else {

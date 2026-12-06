@@ -1297,3 +1297,6 @@ body.hv-on [id="sceneLayerBar"] {
 
 /* sceneLayerBar ALWAYS HIDDEN — v2.89.12 */
 #sceneLayerBar { display:none !important; visibility:hidden !important; height:0 !important; pointer-events:none !important; }
+
+/* v2.89.58: أزرار طريقة تأكيد الوضع — موبايل فقط */
+.hv-mobonly { display: none !important; }

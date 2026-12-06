@@ -1,0 +1,13 @@
+v2.89.62
+1) هوا فيديو (موبايل) — «إلغاء الوضع»:
+   - بيرجع لوحة الأدوات (sheet-dock) حتى لو كانت اتقفلت.
+   - بيرجع نفس التبويب: كائنات جاهزة / مؤثرات / كائنات برمجية…
+   - بيرجع السكرول ويلمّع صف الكائن اللي كنت بتضعه.
+   - API: HawaVideo.getPane / setPane
+
+2) بيلد الكمبيوتر:
+   - verify-build ✔
+   - كل ملفات JS Syntax OK
+   - gen-version يكتب 2.89.62
+
+التعديل: hawa-mobile-build.js · hawa-video.js · version.js · package.json

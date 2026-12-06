@@ -228,6 +228,179 @@
     prevSheet = cur;
   }).observe(body, { attributes: true, attributeFilter: ['class'] });
 
+  /* ---------- v2.89.57: وضع مستمر على الموبايل + زر «إلغاء الوضع» ----------
+     أول ما تدوس «وضع» من أي قائمة (كائنات / برمجية / جاهزة / هوا فيديو): القائمة المفتوحة بتتقفل تلقائي،
+     بيظهر زر «إلغاء الوضع» على الشاشة، والوضع بيفضل شغال (كائن ورا كائن) لحد ما تدوس الزر.
+     الزر بيلغي الوضع والتحديد ويرجّع نفس القائمة بنفس المكان والسكرول. */
+  var MP = { on: false, restore: null, onCancel: null, btn: null };
+  /* v2.89.58: نفتكر آخر عنصر (صف الكائن) اتضغط عليه من أي قائمة، عشان «إلغاء الوضع» يرجّعك لنفس الصف ويعمله سكرول */
+  var lastItem = null, lastItemAt = 0;
+  function qv(v) { return String(v == null ? '' : v).replace(/["\\]/g, '\\$&'); }
+  function itemSelOf(el) {
+    var t;
+    if ((t = el.closest('[data-it]'))) return '[data-it="' + qv(t.getAttribute('data-it')) + '"]';
+    if ((t = el.closest('[data-a="arm"]'))) {
+      var k = t.getAttribute('data-kind'), id = t.getAttribute('data-key');
+      return '[data-a="arm"]' + (k != null ? '[data-kind="' + qv(k) + '"]' : '') + (id != null ? '[data-key="' + qv(id) + '"]' : '');
+    }
+    if ((t = el.closest('[data-pl]'))) return '.sobj-card[data-d="' + qv(t.getAttribute('data-pl')) + '"]';
+    if ((t = el.closest('.sobj-card[data-d]'))) return '.sobj-card[data-d="' + qv(t.getAttribute('data-d')) + '"]';
+    return null;
+  }
+  doc.addEventListener('click', function (e) {
+    var tg = e.target;
+    if (!tg || !tg.closest || MP.on) return;
+    if (!tg.closest('#dock,#side,#videoP,#hvPane,#grid,#sList,#mMore')) return;
+    var sel = null; try { sel = itemSelOf(tg); } catch (_) {}
+    if (sel) { lastItem = sel; lastItemAt = Date.now(); }
+  }, true);
+  function scrollables(el) {
+    var out = [], p = el.parentElement;
+    while (p && p !== body && p !== doc.documentElement) {
+      var cs = getComputedStyle(p);
+      if (/(auto|scroll)/.test(cs.overflowY) && p.scrollHeight > p.clientHeight + 2 && p.clientHeight > 0) out.push(p);
+      p = p.parentElement;
+    }
+    return out;
+  }
+  function revealItem(sel) {
+    var el = null; try { el = doc.querySelector(sel); } catch (_) {}
+    if (!el) return null;
+    var list = scrollables(el);
+    for (var i = 0; i < list.length; i++) {
+      var sp = list[i], er = el.getBoundingClientRect(), sr = sp.getBoundingClientRect();
+      if (!er.height || !sr.height) continue;
+      if (er.top < sr.top + 6 || er.bottom > sr.bottom - 6) sp.scrollTop += (er.top - sr.top) - (sr.height - er.height) / 2;
+    }
+    return el;
+  }
+  function revealItemSoon(sel) {
+    if (!sel) return;
+    [30, 130, 300, 520].forEach(function (ms, i) {
+      setTimeout(function () {
+        var el = revealItem(sel);
+        if (el && i === 2) { el.classList.add('mb-pulse'); setTimeout(function () { try { el.classList.remove('mb-pulse'); } catch (_) {} }, 1500); }
+      }, ms);
+    });
+  }
+  var SHEETS = ['sheet-dock', 'sheet-side', 'sheet-more'];
+  var SCROLLERS = '#dock, #side, #mMore, #grid, #sList, #pList, #hier, #ins, #videoP, #hvPane, #hvTL';
+  function collectScroll() {
+    var out = [], seen = [];
+    function add(el) { if (!el || seen.indexOf(el) >= 0) return; seen.push(el); var t = Math.max(el.scrollTop || 0, el._mpsTop || 0), l = el.scrollLeft || 0; if (t > 0 || l > 0) out.push({ el: el, t: t, l: l }); }
+    var roots = doc.querySelectorAll(SCROLLERS);
+    for (var i = 0; i < roots.length; i++) {
+      add(roots[i]);
+      var kids = roots[i].querySelectorAll('*');
+      for (var j = 0; j < kids.length; j++) { var k = kids[j]; if (k.scrollHeight > k.clientHeight + 4 && (k.scrollTop > 0 || k._mpsTop > 0)) add(k); }
+    }
+    return out;
+  }
+  doc.addEventListener('scroll', function (e) {
+    var el = e.target;
+    if (el && el.nodeType === 1 && !MP.on && el.scrollTop > 0) el._mpsTop = el.scrollTop;
+    else if (el && el.nodeType === 1 && !MP.on) el._mpsTop = 0;
+  }, true);
+  (function css() {
+    var st = doc.createElement('style');
+    st.textContent = '#mbCancelPlace{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 18px);z-index:2147483000;'
+      + 'display:none;padding:12px 22px;border:0;border-radius:999px;background:#e5484d;color:#fff;font:700 15px/1 system-ui,sans-serif;'
+      + 'box-shadow:0 6px 20px rgba(0,0,0,.45);touch-action:manipulation;-webkit-tap-highlight-color:transparent}'
+      + '#mbCancelPlace.show{display:block}#mbCancelPlace:active{filter:brightness(.85)}'
+      + '@keyframes mbPulse{0%,100%{box-shadow:0 0 0 0 rgba(45,226,196,0)}30%{box-shadow:0 0 0 4px rgba(45,226,196,.85)}}'
+      + '.mb-pulse{animation:mbPulse 1.4s ease-out 1;border-radius:10px}';
+    (doc.head || doc.documentElement).appendChild(st);
+  })();
+  function cancelBtn() {
+    if (MP.btn) return MP.btn;
+    var b = doc.createElement('button');
+    b.type = 'button'; b.id = 'mbCancelPlace'; b.textContent = '✕ إلغاء الوضع';
+    b.setAttribute('aria-label', 'إلغاء الوضع');
+    b.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); cancelPlace(); });
+    body.appendChild(b); MP.btn = b; return b;
+  }
+  function restoreScroll(list) {
+    function go() { for (var i = 0; i < list.length; i++) { try { list[i].el.scrollTop = list[i].t; list[i].el.scrollLeft = list[i].l; } catch (_) {} } }
+    go(); requestAnimationFrame(function () { go(); requestAnimationFrame(go); });
+    setTimeout(go, 90); setTimeout(go, 260);
+  }
+  function beginPlace(onCancel) {
+    if (!body.classList.contains('is-mobile')) return false;
+    MP.onCancel = onCancel || null;
+    if (MP.on) { cancelBtn().classList.add('show'); return true; }
+    MP.on = true;
+    var cls = SHEETS.filter(function (c) { return body.classList.contains(c); });
+    // v2.89.62: حتى لو مفيش sheet مفتوح، لو هوا فيديو مفتوح نرجّع لوحة الأدوات
+    var hvOpen = body.classList.contains('hv-open');
+    var pane = null;
+    try {
+      if (window.HawaVideo && HawaVideo.getPane) pane = HawaVideo.getPane();
+      else if (window.HawaEngineBridge && HawaEngineBridge.videoPane) pane = HawaEngineBridge.videoPane();
+    } catch (_) {}
+    MP.restore = {
+      cls: cls.slice(),
+      scroll: collectScroll(),
+      item: (Date.now() - lastItemAt < 8000) ? lastItem : null,
+      hvOpen: hvOpen,
+      pane: pane
+    };
+    if (cls.length || hvOpen) {
+      legitAt = Date.now();
+      cls.forEach(function (c) { body.classList.remove(c); });
+      try { var vb = $('#mbVidTools'); if (vb) { vb.classList.remove('on'); vb.setAttribute('aria-expanded', 'false'); } } catch (_) {}
+      try { window.dispatchEvent(new Event('resize')); } catch (_) {}
+    }
+    cancelBtn().classList.add('show');
+    return true;
+  }
+  function endPlace() {
+    if (!MP.on) return;
+    MP.on = false; MP.restore = null; MP.onCancel = null;
+    if (MP.btn) MP.btn.classList.remove('show');
+  }
+  function cancelPlace() {
+    if (!MP.on) return;
+    var cb = MP.onCancel, rs = MP.restore;
+    MP.on = false; MP.restore = null; MP.onCancel = null;
+    if (MP.btn) MP.btn.classList.remove('show');
+    try { if (cb) cb(); } catch (e) { console.warn('cancelPlace', e); }
+    if (rs) {
+      legitAt = Date.now();
+      // أعد فتح اللوحات
+      if (rs.cls && rs.cls.length) {
+        rs.cls.forEach(function (c) { body.classList.add(c); });
+      } else if (rs.hvOpen) {
+        // هوا فيديو: افتح لوحة الأدوات حتى لو مكنتش متسجلة كـ sheet وقتها
+        body.classList.add('sheet-dock');
+      }
+      try {
+        if (rs.hvOpen || (rs.cls && rs.cls.indexOf('sheet-dock') >= 0)) {
+          var vb = $('#mbVidTools');
+          if (vb) { vb.classList.add('on'); vb.setAttribute('aria-expanded', 'true'); }
+          body.classList.add('sheet-dock');
+        }
+      } catch (_) {}
+      // رجّع تبويب القسم (كائنات جاهزة / مؤثرات / ...)
+      try {
+        if (rs.pane && window.HawaVideo && HawaVideo.setPane) HawaVideo.setPane(rs.pane);
+      } catch (_) {}
+      try { window.dispatchEvent(new Event('resize')); } catch (_) {}
+      restoreScroll(rs.scroll);
+      revealItemSoon(rs.item);
+      // محاولة تانية بعد ما اللوحة تترسم
+      setTimeout(function () {
+        try {
+          if (rs.pane && window.HawaVideo && HawaVideo.setPane) HawaVideo.setPane(rs.pane);
+        } catch (_) {}
+        restoreScroll(rs.scroll);
+        revealItemSoon(rs.item);
+      }, 80);
+      setTimeout(function () { revealItemSoon(rs.item); }, 220);
+    }
+  }
+  window.HawaMobPlace = { begin: beginPlace, end: endPlace, cancel: cancelPlace, active: function () { return MP.on; } };
+
   /* ---------- تشغيل ---------- */
   var booted = false;
   function boot() {
