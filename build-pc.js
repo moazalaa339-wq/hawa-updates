@@ -1,12 +1,10 @@
 'use strict';
-/* بيلد الكمبيوتر (v2.89.63) — غلاف حوالين electron-builder بيعالج أشهر أسباب فشل البيلد على ويندوز:
-   1) winCodeSign: «Cannot create symbolic link» (ويندوز من غير Developer Mode / من غير أدمن) أو كاش تالف.
-      ← بنمسح الكاش التالف ونعيد المحاولة، ولو لسه فاشل بنبني من غير تعديل أيقونة الـ exe (التنصيب بيشتغل عادي).
-   2) ملفات مقفولة (EBUSY/EPERM) لأن HawaEngine شغال أو مجلد release مفتوح ← بنقفل البرنامج وننضّف release\win-unpacked.
-   3) أيقونة ناقصة في build\icon.ico.
-   كل مخرجات البيلد بتتسجل في build-error.log عشان تبعتها لو لسه فيه مشكلة. */
+/* بيلد الكمبيوتر — أيقونة المحرك على الـ exe من غير Developer Mode
+   1) يبني بـ electron-builder (signAndEditExecutable=false) — ما يعتمدش على winCodeSign
+   2) بعد النجاح يحقن favicon.ico في HawaEngine.exe بأداة resedit (JS نقي)
+   3) ينضّف الملفات المقفولة لو البرنامج شغال
+   كل المخرجات في build-error.log */
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -30,68 +28,149 @@ function cliCommand() {
 function prepareIcon() {
   try {
     const ico = path.join(ROOT, 'favicon.ico');
-    if (!fs.existsSync(ico)) return;
+    if (!fs.existsSync(ico)) {
+      say('[أيقونة] favicon.ico مش موجود');
+      return null;
+    }
     fs.mkdirSync(path.join(ROOT, 'build'), { recursive: true });
-    fs.copyFileSync(ico, path.join(ROOT, 'build', 'icon.ico'));
-  } catch (e) { log('icon: ' + e.message + '\n'); }
+    const dest = path.join(ROOT, 'build', 'icon.ico');
+    fs.copyFileSync(ico, dest);
+    say('[أيقونة] تم تجهيز build/icon.ico (' + fs.statSync(dest).size + ' بايت)');
+    return dest;
+  } catch (e) {
+    say('[أيقونة] فشل التجهيز: ' + e.message);
+    return null;
+  }
 }
 
 function cleanOutput() {
   if (process.platform === 'win32') {
-    // لو البرنامج شغال هيقفل ملفاته ويفشّل البيلد
     try { spawnSync('taskkill', ['/F', '/IM', 'HawaEngine.exe'], { stdio: 'ignore' }); } catch (_) {}
   }
   const unpacked = path.join(ROOT, 'release', 'win-unpacked');
-  try { fs.rmSync(unpacked, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); }
-  catch (e) { say('[تحذير] مش قادر أمسح release\\win-unpacked — اقفل أي نافذة/مستكشف ملفات فاتح عليه: ' + e.message); }
-}
-
-function clearSignCache() {
-  const bases = [];
-  if (process.env.ELECTRON_BUILDER_CACHE) bases.push(process.env.ELECTRON_BUILDER_CACHE);
-  if (process.env.LOCALAPPDATA) bases.push(path.join(process.env.LOCALAPPDATA, 'electron-builder', 'Cache'));
-  bases.push(path.join(os.homedir(), 'AppData', 'Local', 'electron-builder', 'Cache'));
-  bases.push(path.join(os.homedir(), '.cache', 'electron-builder'));
-  for (const b of bases) {
-    for (const n of ['winCodeSign', 'nsis', 'nsis-resources']) {
-      const d = path.join(b, n);
-      try { if (fs.existsSync(d)) { fs.rmSync(d, { recursive: true, force: true }); say('[كاش] اتمسح: ' + d); } } catch (_) {}
-    }
+  try {
+    fs.rmSync(unpacked, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  } catch (e) {
+    say('[تحذير] مش قادر أمسح release\\win-unpacked — اقفل أي نافذة فاتحة عليه: ' + e.message);
   }
 }
 
 function run(args, label) {
   say('\n=== ' + label + ' ===');
   const c = cliCommand();
-  const env = Object.assign({}, process.env, { CSC_IDENTITY_AUTO_DISCOVERY: 'false', CI: process.env.CI || '1' });
+  const env = Object.assign({}, process.env, {
+    CSC_IDENTITY_AUTO_DISCOVERY: 'false',
+    CI: process.env.CI || '1'
+  });
   const r = spawnSync(c.cmd, c.args.concat(['--win', '--publish', 'never'], args, extra), {
-    cwd: ROOT, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, shell: /\.cmd$/i.test(c.cmd)
+    cwd: ROOT,
+    env,
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
+    shell: /\.cmd$/i.test(c.cmd)
   });
   const out = (r.stdout || '') + (r.stderr || '');
-  process.stdout.write(r.stdout || ''); process.stderr.write(r.stderr || '');
+  process.stdout.write(r.stdout || '');
+  process.stderr.write(r.stderr || '');
   log(out + '\nexit=' + r.status + (r.error ? ' error=' + r.error.message : '') + '\n');
   return { ok: r.status === 0 && !r.error, out: out + (r.error ? String(r.error.message) : '') };
 }
 
-prepareIcon();
-cleanOutput();
+/** حقن الأيقونة في الـ exe بـ resedit (من غير winCodeSign / Developer Mode) */
+function injectIcon(exePath, icoPath) {
+  if (!exePath || !icoPath || !fs.existsSync(exePath) || !fs.existsSync(icoPath)) {
+    say('[أيقونة] مش هحقن — مسار ناقص');
+    return false;
+  }
+  try {
+    const ResEdit = require('resedit');
+    const PELibrary = require('pe-library');
 
-let res = run(['-c.win.signAndEditExecutable=false'], 'المحاولة 1: بيلد (من غير winCodeSign)');
-if (!res.ok) {
-  const o = res.out;
-  const signIssue = /symbolic link|winCodeSign|rcedit|Cannot extract|7za|ERR_ELECTRON_BUILDER_CANNOT_EXECUTE|EEXIST|Access is denied/i.test(o);
-  const lockIssue = /EBUSY|EPERM|resource busy|being used by another process/i.test(o);
-  if (lockIssue) { say('\n[قفل ملفات] بقفل البرنامج وبنضّف release وبعيد المحاولة…'); cleanOutput(); }
-  if (signIssue) { say('\n[winCodeSign] ويندوز مش قادر يفك أدوات التوقيع (محتاج Developer Mode أو تشغيل كأدمن) — بمسح الكاش وبعيد…'); clearSignCache(); }
-  if (signIssue || lockIssue) res = run([], 'المحاولة 2: بعد التنضيف');
-  if (!res.ok && (signIssue || /rcedit|winCodeSign/i.test(res.out))) {
-    say('\n[بديل] بنبني من غير تعديل أيقونة الـ exe بـ rcedit (التنصيب نفسه بيشتغل عادي).');
-    cleanOutput();
-    res = run(['-c.win.signAndEditExecutable=false'], 'المحاولة 3: من غير signAndEditExecutable');
+    const exeData = fs.readFileSync(exePath);
+    const exe = PELibrary.NtExecutable.from(exeData, { ignoreCert: true });
+    const res = PELibrary.NtExecutableResource.from(exe);
+
+    const iconFile = ResEdit.Data.IconFile.from(fs.readFileSync(icoPath));
+    const groups = ResEdit.Resource.IconGroupEntry.fromEntries(res.entries);
+    const iconGroupID = groups.length ? groups[0].id : 1;
+    const lang = groups.length ? groups[0].lang : 1033;
+
+    ResEdit.Resource.IconGroupEntry.replaceIconsForResource(
+      res.entries,
+      iconGroupID,
+      lang,
+      iconFile.icons.map((item) => item.data)
+    );
+
+    res.outputResource(exe);
+    const newData = exe.generate();
+    fs.writeFileSync(exePath, Buffer.from(newData));
+    say('[أيقونة] ✔ اتحقنت في: ' + path.relative(ROOT, exePath));
+    return true;
+  } catch (e) {
+    say('[أيقونة] ✖ فشل الحقن: ' + e.message);
+    log('injectIcon error: ' + (e.stack || e) + '\n');
+    // لو resedit مش متثبت
+    if (/Cannot find module/.test(String(e.message))) {
+      say('  → شغّل: npm install  (عشان يتثبت resedit و pe-library)');
+    }
+    return false;
   }
 }
-if (res.ok) { say('\n✔ البيلد نجح — الـ Setup في فولدر release'); process.exit(0); }
-say('\n✖ البيلد فشل. السطور الأخيرة من الخطأ:');
-say(res.out.split(/\r?\n/).filter(Boolean).slice(-25).join('\n'));
-say('\nالتفاصيل كاملة في: ' + LOG);
-process.exit(1);
+
+function findExe() {
+  const candidates = [
+    path.join(ROOT, 'release', 'win-unpacked', 'HawaEngine.exe'),
+    path.join(ROOT, 'release', 'win-unpacked', 'hawa-engine.exe')
+  ];
+  for (const p of candidates) if (fs.existsSync(p)) return p;
+  try {
+    const release = path.join(ROOT, 'release');
+    if (!fs.existsSync(release)) return null;
+    for (const name of fs.readdirSync(release)) {
+      const dir = path.join(release, name);
+      if (!fs.statSync(dir).isDirectory()) continue;
+      for (const f of fs.readdirSync(dir)) {
+        if (/hawa.*\.exe$/i.test(f) && !/setup|installer|uninstall/i.test(f)) {
+          return path.join(dir, f);
+        }
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+const iconPath = prepareIcon();
+cleanOutput();
+
+// بيلد عادي — ما فيش winCodeSign ولا Developer Mode
+let res = run(['-c.win.signAndEditExecutable=false'], 'بيلد (من غير winCodeSign)');
+
+if (!res.ok) {
+  const lockIssue = /EBUSY|EPERM|resource busy|being used by another process/i.test(res.out);
+  if (lockIssue) {
+    say('\n[قفل ملفات] بقفل البرنامج وبنضّف وبعيد…');
+    cleanOutput();
+    res = run(['-c.win.signAndEditExecutable=false'], 'إعادة بعد تنضيف القفل');
+  }
+}
+
+if (!res.ok) {
+  say('\n✖ البيلد فشل. السطور الأخيرة:');
+  say(res.out.split(/\r?\n/).filter(Boolean).slice(-25).join('\n'));
+  say('\nالتفاصيل في: ' + LOG);
+  process.exit(1);
+}
+
+// حقن الأيقونة بعد نجاح البيلد
+say('\n=== حقن أيقونة المحرك في الـ exe ===');
+const exe = findExe();
+if (exe && iconPath) {
+  injectIcon(exe, iconPath);
+} else {
+  say('[أيقونة] ما لقتش الـ exe أو ملف الأيقونة — تخطيت الحقن');
+  if (!exe) say('  ابحث يدوياً في release\\win-unpacked\\');
+}
+
+say('\n✔ البيلد نجح — الـ Setup في فولدر release');
+process.exit(0);
