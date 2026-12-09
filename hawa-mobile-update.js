@@ -8,7 +8,7 @@
   var isNative = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
   if (!isNative || window.hawaDesktop) return;
 
-  var CHECK_EVERY_MS = 30 * 60 * 1000;
+  var CHECK_EVERY_MS = 3 * 60 * 1000; // فحص كل 3 دقايق عشان التحديث الجديد يظهر بسرعة
   var dismissedVersion = '';
   var box = null;
   var mainBtn = null;

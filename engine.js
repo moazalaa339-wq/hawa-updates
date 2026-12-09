@@ -26,6 +26,7 @@ window.addEventListener('unhandledrejection', (e) => {
 });
 /* هوا فيديو شغالة؟ — لو آه، البناء ما يستقبلش أي إدخال (كيبورد/ماوس/Ctrl) عشان الكاميرا والتركيز ما يتغيروش */
 function hvVideoActive() {
+  try { if (window.HawaChars && HawaChars.isActive && HawaChars.isActive()) return true; } catch (_) {}
   try { return !!(window.HawaVideo && window.HawaVideo.isActive && window.HawaVideo.isActive()); } catch (_) { return false; }
 }
 function safeRequestPointerLock(el) {
@@ -106,6 +107,10 @@ const ICO = {
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
   grid: '<path d="M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18"/>',
   flag: '<path d="M4 21V4M4 4h12l-2 4 2 4H4"/>',
+  respawn: '<circle cx="12" cy="5.5" r="2.6"/><path d="M8.2 10.2c1.1-1.2 2.4-1.8 3.8-1.8s2.7.6 3.8 1.8c.7.8 1.1 1.8 1.2 2.9v1.1H7V13c.1-1.1.5-2.1 1.2-2.8z"/><path d="M9.2 17.2v3.3M14.8 17.2v3.3M9.2 14.5h5.6"/>',
+  boxdel: '<rect x="3.5" y="3.5" width="17" height="17" rx="1.5" stroke-dasharray="2.8 2.2" fill="none"/><path d="M8 9h8M9.2 9l.6 8h4.4l.6-8M10.5 9V7.8h3V9"/>',
+  boxsel: '<rect x="3.5" y="3.5" width="17" height="17" rx="1.5" stroke-dasharray="2.8 2.2" fill="none"/>',
+  xyz: '<path d="M4.5 5.5L9 12l-4.5 6.5M9.5 5.5h2.8M14 5.5L17.2 18M21.5 5.5L18.3 18M14.6 13.2h5.2"/>',
   play: '<path d="M6 4l14 8-14 8z"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
   save: '<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>',
@@ -129,6 +134,8 @@ const ICO = {
   mute: '<path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/>',
   unmute: '<path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18 6a8 8 0 0 1 0 12"/>',
   box: '<path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5v-9z"/><path d="M3 7.5L12 12l9-4.5M12 12v9"/>',
+  film: '<rect x="3" y="10" width="18" height="11" rx="1.8"/><path d="M3 10l1.4-4.6h15.2L21 10"/><path d="M7.2 5.4L8.9 10M12.2 5.4l1.7 4.6M17.2 5.4l1.7 4.6"/><path d="M10.4 13.4v4.2l3.6-2.1z"/>',
+  chars: '<circle cx="9.5" cy="7.6" r="3.4"/><path d="M3.5 20.5c0-3.9 2.7-6.3 6-6.3s6 2.4 6 6.3"/><path d="M18.6 2.8v4.4M16.4 5h4.4M19.6 9.4l.3.9.9.3-.9.3-.3.9-.3-.9-.9-.3.9-.3z"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/><path d="M12 6.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z"/>'
 };
@@ -717,6 +724,7 @@ const HawaUI = {
     });
   }
 };
+try { window.HawaUI = HawaUI; } catch (_) {}
 function uiAlert(msg) { return HawaUI.alert(msg); }
 function uiConfirm(msg) { return HawaUI.confirm(msg); }
 function uiPrompt(msg, def, okLabel) { return HawaUI.prompt(msg, def, okLabel); }
@@ -904,29 +912,23 @@ function openFileLinksModal(kind, id) {
     document.body.appendChild(m);
   }
   const links = resolveFileLinks(file);
-  const kindLab = LINK_KIND_LABEL[kind] || kind;
   let body = '';
   if (!links.length) {
-    body += '<p class="mut" style="margin:8px 0 12px;line-height:1.5">مش متصل بأي ملف. الاتصال تلقائي من الكود فقط.</p>';
-    body += '<p class="mut small" style="margin:0 0 12px;line-height:1.5">ضع في أول الملف:<br><code>// @link script:اسم_الملف</code> أو <code>// @connect اسم_الملف</code><br>أو استخدم <code>Game.findFileByName(\'اسم\')</code> — المحرك يربط لوحده ويعرض الحالة هنا.</p>';
+    body = '<p class="fl-empty" style="margin:18px 0;text-align:center;font-weight:700;font-size:15px;color:#c4b5fd">لا يوجد اتصال حاليا</p>';
   } else {
-    body += '<div class="fl-list">' + links.map(L => {
+    body = '<div class="fl-list">' + links.map(L => {
       const kl = LINK_KIND_LABEL[L.kind] || L.kind;
       return '<div class="fl-row' + (L.missing ? ' fl-missing' : '') + '">'
-        + '<div class="fl-meta"><b>' + esc(L.name) + '</b><span class="mut small">' + esc(kl) + ' · id ' + L.id + (L.missing ? ' · محذوف' : '') + '</span></div>'
-        + (L.missing ? '' : '<button type="button" class="ok" data-fl-open="' + L.kind + ':' + L.id + '" title="فتح وتعديل">فتح / تعديل</button>')
+        + '<div class="fl-meta"><b>' + esc(L.name) + '</b><span class="mut small">' + esc(kl) + (L.missing ? ' · محذوف' : '') + '</span></div>'
+        + (L.missing ? '' : '<button type="button" class="ok" data-fl-open="' + L.kind + ':' + L.id + '" title="فتح">فتح</button>')
         + '</div>';
     }).join('') + '</div>';
   }
-  body += '<div class="fl-auto-note" style="margin-top:14px;padding:10px;background:rgba(0,0,0,.2);border-radius:8px;font-size:12px;line-height:1.55">'
-    + '<b>الاتصال تلقائي بالكامل</b> — مفيش زر ربط أو فصل. الروابط بتيجي من تعليقات الكود (<code>// @link</code> / <code>// @connect</code>) أو من <code>findFileByName</code>. '
-    + 'لو غيّرت الكود أو حذفت التعليق، اعمل حفظ أو أعد فتح المشروع عشان المسح يتحدّث.</div>';
   m.innerHTML = '<div class="scr-param-box fl-box" dir="rtl">'
-    + '<div class="scr-param-hd"><h4 class="scr-param-title">🔗 الحالة · ' + esc(file.name || ('#' + id)) + ' <span class="mut small">(' + esc(kindLab) + ')</span></h4>'
-    + '<button type="button" class="scr-param-close" data-close title="إغلاق">✕ إغلاق</button></div>'
+    + '<div class="scr-param-hd"><h4 class="scr-param-title">🔗 الحالة · ' + esc(file.name || ('#' + id)) + '</h4>'
+    + '<button type="button" class="scr-param-close" data-close title="إغلاق">✕</button></div>'
     + '<div class="scr-param-body">' + body + '</div>'
-    + '<div class="scr-param-ft"><span class="mut small">التعامل بين الملفات عبر Game.link* أو setShared</span>'
-    + '<button type="button" class="scr-param-close-ft" data-close>إغلاق</button></div></div>';
+    + '<div class="scr-param-ft"><span></span><button type="button" class="scr-param-close-ft" data-close>إغلاق</button></div></div>';
   m.hidden = false;
   m.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => { m.hidden = true; }; });
   m.querySelectorAll('[data-fl-open]').forEach(b => {
@@ -938,9 +940,8 @@ function openFileLinksModal(kind, id) {
   });
 }
 function linkBtnHtml(kind, id, file) {
-  return ''; // زر الاتصال 🔗 اتشال من بره الملفات (الاتصال تلقائي من الكود)
-  const on = fileHasLinks(file);
-  return '<button type="button" class="pc-act pc-act-link' + (on ? ' is-linked' : '') + '" data-link="' + kind + ':' + id + '" title="' + (on ? 'متصل — عرض الحالة' : 'غير متصل — الاتصال تلقائي من الكود') + '">🔗</button>';
+  /* v2.89.72: زر الاتصال/الحالة اتشال نهائياً من كروت الملفات (زحمة) — الاتصال التلقائي شغال من @connect/@link بدون زر */
+  return '';
 }
 
 function confirmResetParams() {
@@ -1024,7 +1025,44 @@ function applyFileParamsToObject(o) {
 }
 
 // جسر لواجهة قسم التحويل 3D (hawa-model-convert-ui.js) — الكود هنا داخل نطاق مغلق
-window.HawaEngineBridge = { get S() { return S; }, get ghostVisible() { try { return !!GH.visible; } catch (_) { return null; } }, sList, chg, videoChg, builderCam: function () { return getBuilderCam(); }, setBuilderCam: function (c) { applyBuilderCam(c); }, setTool, tip, openEd, armedMobile, confirm: function (m) { return uiConfirm(m); }, addFileLink: function (f, k, id) { try { return addFileLink(f, k, id); } catch (_) { return false; } }, openFileLinksModal: function (k, id) { try { openFileLinksModal(k, id); } catch (_) {} }, scanAllFileLinks: function (q) { try { return scanAllFileLinks(q); } catch (_) { return 0; } } };
+window.HawaEngineBridge = { get S() { return S; }, get ghostVisible() { try { return !!GH.visible; } catch (_) { return null; } }, sList, chg, videoChg, builderCam: function () { return getBuilderCam(); }, setBuilderCam: function (c) { applyBuilderCam(c); }, setTool, tip, openEd, armedMobile, confirm: function (m) { return uiConfirm(m); }, addFileLink: function (f, k, id) { try { return addFileLink(f, k, id); } catch (_) { return false; } }, openFileLinksModal: function (k, id) { try { openFileLinksModal(k, id); } catch (_) {} }, scanAllFileLinks: function (q) { try { return scanAllFileLinks(q); } catch (_) { return 0; } },
+  /* ===== v2.89.72: جسر صانع الشخصيات ===== */
+  get PLAYER_DEF() { try { return JSON.parse(JSON.stringify(PLAYER_DEF)); } catch (_) { return null; } },
+  get PCFG() { try { return JSON.parse(JSON.stringify(PCFG)); } catch (_) { return null; } },
+  PSC: function () { try { return PSC; } catch (_) { return 1.2; } },
+  makeRigWith: function (cfg) { return makeRigWith(cfg); },
+  animRig: function (rig, dt, st, locks) { return animRig(rig, dt, st, locks || new Set()); },
+  rigNeutral: function (rig) { return rigNeutral(rig); },
+  findJoint: function (rig, name) { return findJoint(rig, name); },
+  setSec: function (s) { try { setSec(s, true); } catch (_) { try { setSec(s); } catch (__) {} } },
+  addScriptFile: function (name, code) {
+    name = String(name || 'character.js').trim() || 'character.js';
+    if (!/\.js$/i.test(name)) name += '.js';
+    const base = name.replace(/\.js$/i, ''); let nm = name, n = 2;
+    while (S.scripts.some(x => x && x.name === nm)) nm = base + '_' + (n++) + '.js';
+    const f = {id: S.sid++, name: nm, code: String(code || ''), enabled: true, p: {}, folder: codeCwd('script') || null};
+    S.scripts.push(f);
+    try { pList(); } catch (_) {}
+    try { chg(); } catch (_) {}
+    try { hawaScriptsChanged([f]); } catch (_) {}
+    return {id: f.id, name: nm};
+  },
+  openScript: function (id) { try { openEd(+id, 'script'); } catch (_) {} },
+  /* v2.89.74: صانع الشخصيات — إضافة كائن برمجي + مجلد المشروع + تحميل ملف */
+  addSobjFile: function (name, code) {
+    let base = String(name || 'character').trim().replace(/\.js$/i, '') || 'character';
+    let nm = base, n = 2;
+    while ((S.sdefs || []).some(x => x && x.name === nm)) nm = base + '_' + (n++);
+    const d = {id: S.did++, name: nm, code: String(code || ''), p: {}, folder: codeCwd('sobj') || null};
+    S.sdefs.push(d);
+    try { sList(); } catch (_) {}
+    try { chg(); } catch (_) {}
+    return {id: d.id, name: nm};
+  },
+  openSobj: function (id) { try { openEd(+id, 'sobj'); } catch (_) {} },
+  projectDir: function () { try { return (StoreFS && StoreFS.handle && StoreFS.isFolderLike()) ? StoreFS.handle : (StoreFS && StoreFS.handle) || null; } catch (_) { return null; } },
+  downloadCode: function (name, code) { return downloadCodeFile(name, code); }
+};
 try { window.__hawaAddFileLink = function (f, k, id) { try { return addFileLink(f, k, id); } catch (_) { return false; } }; } catch (_) {}
 /* جسر هوا فيديو (hawa-video.js): كتالوج البناء + معاينة الكائنات بنفس شكل مشروع البناء */
 window.HawaVideoBridge = {
@@ -1069,7 +1107,7 @@ window.HawaVideoBridge = {
     });
   }
 };
-const S = {objs:[], scripts:[], sdefs:[], progressScripts:[], progressFolders:{}, progressCwd:null, progressEnabled:false, progressRequireUpload:true, progressPid:1, sel:null, groups:[], selSet:[], selGroup:null, gnid:1, padGame:false, mode:'build', tool:'select', gz:'move', item:'cube', section:'objects',
+const S = {objs:[], scripts:[], sdefs:[], progressScripts:[], progressFolders:{}, progressCwd:null, progressEnabled:false, progressRequireUpload:true, progressPid:1, sel:null, groups:[], selSet:[], selGroup:null, selGroups:[], gnid:1, padGame:false, mode:'build', tool:'select', gz:'move', item:'cube', section:'objects',
   snap:.5, nid:1, sid:1, did:1, mid:1, dirty:1, needSave:0, err:[], hr:null, fly:false, media:{}, mediaOrder:[], mediaFolders:{}, scriptFolders:{}, sdefFolders:{}, vrFiles:[], vrFolders:{}, vrCwd:null, progCwd:null, sobjCwd:null, progEnter:false, sobjEnter:false, progEnterSel:null, sobjEnterSel:null, paramOpen:false,
   allowScriptSpawn:true, // دائماً مسموح — الخيار اتشال من الواجهة
   roomMinEnabled:false,   // تفعيل حد أدنى مخصص
@@ -2908,10 +2946,52 @@ function makeGhostBBox(root, ok) {
   }
 }
 
+function _sobjHasVisualContent(root, body) {
+  let found = false;
+  try {
+    root.traverse(function (x) {
+      if (found) return;
+      if (body && x === body) return;
+      if (x.userData && x.userData.__placeholder) return;
+      if (x.visible === false) return;
+      if (x.isMesh || x.isSprite || x.isLine || x.isLineSegments || x.isPoints || x.isSkinnedMesh) found = true;
+    });
+  } catch (_) {}
+  return found;
+}
+
+function _sobjPumpUpdates(rt, passes) {
+  if (!rt || !rt.ups || !rt.ups.length) return;
+  const n = Math.max(1, passes | 0);
+  for (let pass = 0; pass < n; pass++) {
+    for (let i = rt.ups.length - 1; i >= 0; i--) {
+      try { rt.ups[i](0.016); } catch (_) {}
+    }
+  }
+}
+
+function _sobjReparentLoose(root, isoScene) {
+  try {
+    if (!isoScene || !isoScene.children) return;
+    const move = [];
+    for (let i = 0; i < isoScene.children.length; i++) {
+      const c = isoScene.children[i];
+      if (c && c !== root) move.push(c);
+    }
+    for (const c of move) {
+      try { root.add(c); } catch (_) {}
+    }
+  } catch (_) {}
+}
+
 function buildSobjGhost(def) {
   if (!def || !def.code) return null;
   const cached = GH_CACHE.get(def.id);
-  if (cached && cached.code === def.code) return cached.root;
+  if (cached && cached.code === def.code && cached.full) return cached.root;
+  // لو الكاش فيه مكعب بس (بناء فاشل قبل كده) نعيد البناء
+  if (cached && cached.code === def.code) {
+    try { GH_CACHE.delete(def.id); } catch (_) {}
+  }
   const root = new T.Group();
   root.userData.__ghostBuild = true;
   // مشهد مؤقت معزول حتى لا يلوّث لون السماء / الخلفية في شاشة البناء
@@ -2925,7 +3005,7 @@ function buildSobjGhost(def) {
     root.userData.body = body;
     root.add(body);
     const rtG = previewRt();
-    /* v229: خطأ في كود الكائن ما يمسحش الشكل اللي اتبنى قبله: بنلقط الخطأ هنا ونعرضه، والشكل بيفضل */
+    /* خطأ في كود الكائن ما يمسحش الشكل اللي اتبنى قبله */
     const gm = sandboxRun(root, true, () => {
       try { runGameCode(def.code, bigGame(rtG, fakeO, root, isoScene), root); }
       catch (e) {
@@ -2933,20 +3013,23 @@ function buildSobjGhost(def) {
         try { tip('⚠ معاينة «' + def.name + '»: ' + ((e && e.message) || e) + ' — لو الشكل ناقص، راجع الكود'); } catch (_) {}
       }
     }, isoScene);
-    // عدة فريمات عشان onUpdate يبني الشكل الكامل (ألوان/أجزاء/ديناميك)
-    if (rtG.ups && rtG.ups.length) {
-      for (let pass = 0; pass < 6; pass++) {
-        for (let i = rtG.ups.length - 1; i >= 0; i--) {
-          try { rtG.ups[i](0.016); } catch (_) {}
-        }
-      }
-    }
+    // فريمات كافية عشان onUpdate/onStart يبنوا الشكل الكامل (ألوان/أجزاء/ديناميك)
+    _sobjPumpUpdates(rtG, 24);
+    _sobjReparentLoose(root, isoScene);
     try { root.updateMatrixWorld(true); } catch (_) {}
     killMedia(gm); sweepScriptUI();
     root.traverse(x => {
       if (x.isLight) { x.intensity = 0; x.visible = false; }
+      // أظهر أي مش مخفي صراحة (ما عدا الـ placeholder)
+      if (x.isMesh && !(x.userData && x.userData.__placeholder) && x.visible !== false) {
+        x.visible = true; x.frustumCulled = false;
+      }
     });
-    _sobjEnsureBodyVisible(root);
+    // للمعاينة: اعتبر أي شكل مرئي (حتى noPick) كافي لإخفاء المكعب
+    try {
+      const body0 = root.userData && root.userData.body;
+      if (body0) body0.visible = !_sobjHasVisualContent(root, body0);
+    } catch (_) { try { _sobjEnsureBodyVisible(root); } catch (_) {} }
   } catch (e) {
     console.warn('ghost build fail', def.name, e);
     try {
@@ -2955,7 +3038,9 @@ function buildSobjGhost(def) {
     } catch (_) {}
     return root;
   }
-  GH_CACHE.set(def.id, {root, code: def.code});
+  const isFull = _sobjHasVisualContent(root, root.userData && root.userData.body);
+  // كاش الشكل الكامل فقط — لو مكعب بس متعملش كاش عشان نعيد المحاولة
+  if (isFull) GH_CACHE.set(def.id, {root, code: def.code, full: true});
   return root;
 }
 
@@ -3150,9 +3235,14 @@ function ghostUpdate() {
               const full = buildSobjGhost(info.def);
               if (full) {
                 const clone = full.clone(true);
-                clone.traverse(x => { if (x.isMesh && !(x.userData && x.userData.__placeholder)) { x.visible = true; x.frustumCulled = false; } });
+                clone.traverse(x => {
+                  if (x.userData && x.userData.__placeholder) { x.visible = false; return; }
+                  if (x.isMesh || x.isSprite || x.isSkinnedMesh) { x.visible = true; x.frustumCulled = false; }
+                });
                 applyGhostMats(clone, true);
-                GH.add(clone); shown = true; GH.userData.isFull = true;
+                let okVis = true;
+                try { okVis = _sobjHasVisualContent(clone, null); } catch (_) {}
+                if (okVis) { GH.add(clone); shown = true; GH.userData.isFull = true; }
               }
             } else if (info.pf) {
               const full = buildPrefabGhost(info.pf);
@@ -3232,12 +3322,15 @@ function ghostUpdate() {
           // أظهر أي جسم مخفي في الشبح
           clone.traverse(x => {
             // المكعب الرمادي (placeholder) ما يتظهرش في الشبح أبداً
-            if (x.isMesh && !(x.userData && x.userData.__placeholder)) { x.visible = true; x.frustumCulled = false; }
+            if (x.userData && x.userData.__placeholder) { x.visible = false; return; }
+            if (x.isMesh || x.isSprite || x.isSkinnedMesh) { x.visible = true; x.frustumCulled = false; }
           });
           applyGhostMats(clone, ok);
-          // لو مفيش شبكة ظاهرة بعد البناء — مكعب بديل
+          // أي محتوى مرئي (مش / سبرايت / خط) يكفي — مش مكعب بديل
           let hasVis = false;
-          clone.traverse(x => { if (x.isMesh && x.visible) hasVis = true; });
+          try { hasVis = _sobjHasVisualContent(clone, null); } catch (_) {
+            clone.traverse(x => { if (x.isMesh && x.visible && !(x.userData && x.userData.__placeholder)) hasVis = true; });
+          }
           if (hasVis) {
             GH.add(clone);
             clone.position.set(0, 0, 0);
@@ -3755,7 +3848,8 @@ const AX = [new T.Vector3(1, 0, 0), new T.Vector3(0, 1, 0), new T.Vector3(0, 0, 
    Global = المحاور ثابتة على العالم (الافتراضي). Local = المحاور بتلف مع الكائن. */
 let GZ_SPACE = (function () { try { return localStorage.getItem('hawaGzSpace') === 'local' ? 'local' : 'global'; } catch (_) { return 'global'; } })();
 function gzLocalObj() {
-  if (GZ_SPACE !== 'local' && S.gz !== 'scale' && S.gz !== 'rotate') return null;   // v2.89.40: الحجم دايماً Local
+  /* دوران + حجم: دايماً محاور الكائن (Local). نقل: Global أو Local حسب الاختيار */
+  if (S.gz === 'move' && GZ_SPACE !== 'local') return null;
   const ids = selIds();
   if (ids.length !== 1) return null;
   return OBJ.get(ids[0]) || null;
@@ -3776,7 +3870,8 @@ function refreshGzSpace() {
   const box = document.getElementById('gzSpace');
   if (!box) return;
   const ids = selIds();
-  box.hidden = ids.length !== 1 || S.gz === 'scale' || S.gz === 'rotate';   // الاختيار بس للنقل/التدوير
+  // الاختيار Global/Local يظهر فقط لأداة النقل
+  box.hidden = ids.length !== 1 || S.gz !== 'move';
   box.querySelectorAll('[data-sp]').forEach(b => b.classList.toggle('on', b.dataset.sp === GZ_SPACE));
 }
 function setGzSpace(sp) {
@@ -3871,17 +3966,19 @@ function startDrag(h, e) {
       items: _ids.map(id => { const q2 = OBJ.get(id); return {o: q2, pos: [...q2.pos], rot: [...q2.rot], scl: [...q2.scl]}; }), refLen: selSpanAlong(_ids, h.ax)};
   } else drag = {o, ax: h.ax, mode: h.mode, pid: e.pointerId, t0: axT(ray(e).ray, o.pos, AX[h.ax]), pos: [...o.pos], rot: [...o.rot], scl: [...o.scl], x0: e.clientX, y0: e.clientY, rec: h};
   if (!drag.items && h.ax < 3 && h.mode !== 'rotate') {
-    const aw = gizmoAxisW(h.ax); // v249: محور محلي لو وضع Local
+    // نقل Local أو حجم (دائماً Local): اتجاه السحب على محور الكائن
+    const aw = (h.mode === 'scale' || GZ_SPACE === 'local') ? gizmoAxisW(h.ax) : null;
     if (aw) { drag.axW = aw; drag.t0 = axT(ray(e).ray, o.pos, aw); }
   }
   if (h.mode === 'rotate') {
-    // V245: نبدأ قياس الزاوية من مركز الجيزمو (نفس مركز الحلقة المرسومة)
+    // دوران دائماً على محاور الكائن (Local) لكائن واحد
     try {
       drag.gc = [gizmo.position.x, gizmo.position.y, gizmo.position.z];
       drag.ringAcc = 0;
       if (!drag.items && h.ax < 3) {
-        const lo = gzLocalObj();
-        if (lo) { drag.nW = gizmoAxisW(h.ax); drag.q0 = new T.Quaternion().setFromEuler(new T.Euler(o.rot[0] * D2R, o.rot[1] * D2R, o.rot[2] * D2R, o.base ? 'YXZ' : 'XYZ')); }
+        drag.nW = gizmoAxisW(h.ax) || AX[h.ax].clone();
+        drag.q0 = new T.Quaternion().setFromEuler(new T.Euler(o.rot[0] * D2R, o.rot[1] * D2R, o.rot[2] * D2R, o.base ? 'YXZ' : 'XYZ'));
+        drag.rEul = o.base ? 'YXZ' : 'XYZ';
       }
       const nn = drag.nW || AX[h.ax], rr0 = ray(e).ray, facing = Math.abs(rr0.direction.dot(nn));
       if (facing < .38) {
@@ -4052,21 +4149,28 @@ function doDrag(e) {
     let dd = ringDeltaDeg(e, drag);
     if (e.shiftKey) dd = Math.round(dd / 5) * 5;
     if (drag.q0) {
-      /* v2.89.41: التدوير حوالين محور الكائن نفسه (Local) مش المحاور الرئيسية */
-      const ql = new T.Quaternion().setFromAxisAngle(AX[ax], dd * D2R), qn = drag.q0.clone().multiply(ql);
-      const eu = new T.Euler().setFromQuaternion(qn, o.base ? 'YXZ' : 'XYZ'), fx = (v, old) => { let t = v / D2R; while (t - old > 180) t -= 360; while (t - old < -180) t += 360; return t; };
+      /* دوران محلي: ql على محور الوحدة المحلي، ثم q0 * ql */
+      const ql = new T.Quaternion().setFromAxisAngle(AX[ax], dd * D2R);
+      const qn = drag.q0.clone().multiply(ql);
+      const order = drag.rEul || (o.base ? 'YXZ' : 'XYZ');
+      const eu = new T.Euler().setFromQuaternion(qn, order);
+      const fx = (v, old) => { let t = v / D2R; while (t - old > 180) t -= 360; while (t - old < -180) t += 360; return t; };
       o.rot[0] = fx(eu.x, rot[0]); o.rot[1] = fx(eu.y, rot[1]); o.rot[2] = fx(eu.z, rot[2]);
     } else o.rot[ax] = rot[ax] + dd;
   }
   else {
     const dt = axT(ray(e).ray, pos, drag.axW || AX[ax]) - drag.t0;
     if (mode === 'move') {
-      if (drag.axW) { const dd = q(dt, sn); for (let k = 0; k < 3; k++) o.pos[k] = pos[k] + drag.axW.getComponent(k) * dd; } // v249: نقل على المحور المحلي
+      if (drag.axW) { const dd = q(dt, sn); for (let k = 0; k < 3; k++) o.pos[k] = pos[k] + drag.axW.getComponent(k) * dd; }
       else o.pos[ax] = q(pos[ax] + dt, sn);
     }
-    else o.scl[ax] = Math.max(.05, q(scl[ax] + dt, sn));
+    else {
+      // حجم على محور الكائن المحلي (محاور الحجم بتلف مع الكائن)
+      o.scl[ax] = Math.max(.05, q(scl[ax] + dt, sn));
+    }
   }
   tf(o); refreshTf();
+  try { if (mode === 'rotate' || mode === 'scale') gizmoOrient(); } catch (_) {}
 }
 
 let SELH_MULTI = [];
@@ -5677,6 +5781,7 @@ function setSec(s, force) {
   try { const cp = document.getElementById('convP'); if (cp) cp.hidden = s !== 'conv'; if (s === 'conv' && window.HawaConvRender) window.HawaConvRender(); } catch (_) {}
   try { const pp = $('#progressP'); if (pp) pp.hidden = s !== 'progress'; } catch (_) {}
   try { const vpn = document.getElementById('videoP'); if (vpn) vpn.hidden = s !== 'video'; if (s === 'video') { try { sel(null); } catch (_) {} try { if (isPlacingTool()) cancelPlacing(); } catch (_) {} } if (window.HawaVideo) HawaVideo.onSec(s); } catch (_) {}
+  try { const cp = document.getElementById('charsP'); if (cp) cp.hidden = s !== 'chars'; if (s === 'chars') { try { sel(null); } catch (_) {} try { if (isPlacingTool()) cancelPlacing(); } catch (_) {} } if (window.HawaChars) HawaChars.onSec(s); } catch (_) {}
   $$('#secs [data-sec],#mSecs [data-sec]').forEach(b => b.classList.toggle('on', b.dataset.sec === s));
   try {
     document.querySelectorAll('#mBarSecs [data-m-sec]').forEach(b => {
@@ -5687,7 +5792,7 @@ function setSec(s, force) {
     const bd = document.getElementById('tglDock');
     if (bd) bd.classList.remove('off');
   } catch (_) {}
-  $('#dockTitle').textContent = {objects: 'الكائنات', prog: 'قسم البرمجة', sobj: 'كائنات برمجية', conv: 'تحويل 3D', progress: 'حفظ التقدم', video: 'هوا فيديو'}[s] || s;
+  $('#dockTitle').textContent = {objects: 'الكائنات', prog: 'قسم البرمجة', sobj: 'كائنات برمجية', conv: 'تحويل 3D', progress: 'حفظ التقدم', video: 'هوا فيديو', chars: 'صانع الشخصيات'}[s] || s;
   if (s === 'progress') { try { prList(); } catch (_) {} }
   try { setTimeout(resize, 40); } catch (_) {}
 }
@@ -7087,7 +7192,7 @@ async function addGroupPrompt() {
 }
 let _hierMultiMode = false; // true أثناء تحديد متعدد بـ Ctrl من القائمة/العالم
 function selectObjRow(id, multi) {
-  if (!multi) { _hierMultiMode = false; return sel(id, true); }
+  if (!multi) { _hierMultiMode = false; S.selGroups = []; return sel(id, true); }
   _hierMultiMode = true;
   try { markCtrlUsed(); } catch (_) { ctrlPend = false; }
   const set = new Set(selIds());
@@ -7100,33 +7205,67 @@ function selectObjRow(id, multi) {
 function selectGroup(gid, multi) {
   try { markCtrlUsed(); } catch (_) { ctrlPend = false; }
   const mem = grpMembersDeep(gid);
+  if (!Array.isArray(S.selGroups)) S.selGroups = [];
   if (multi) {
     _hierMultiMode = true;
-    const set = new Set(selIds()); mem.forEach(id => set.add(id));
-    S.selSet = [...set]; S.sel = S.selSet.length ? S.selSet[S.selSet.length - 1] : null; S.selGroup = null;
+    const set = new Set(selIds());
+    const gset = new Set(S.selGroups.map(String));
+    const memOn = mem.length > 0 && mem.every(id => set.has(id));
+    const grpOn = gset.has(String(gid));
+    if (memOn || grpOn) {
+      mem.forEach(id => set.delete(id));
+      gset.delete(String(gid));
+    } else {
+      mem.forEach(id => set.add(id));
+      gset.add(String(gid));
+    }
+    S.selSet = [...set];
+    S.selGroups = [...gset];
+    S.sel = S.selSet.length ? S.selSet[S.selSet.length - 1] : null;
+    S.selGroup = null;
   } else {
     _hierMultiMode = false;
-    S.selSet = mem.slice(); S.sel = mem.length ? mem[0] : null; S.selGroup = gid;
+    S.selSet = mem.slice();
+    S.sel = mem.length ? mem[0] : null;
+    S.selGroup = gid;
+    S.selGroups = [gid];
   }
   selSync();
+  try { hierMark(); } catch (_) {}
 }
-async function deleteGroup(gid) {
-  const g = grpOf(gid); if (!g) return;
+async function deleteGroup(gid, skipConfirm) {
+  const g = grpOf(gid); if (!g) return false;
   const ids = grpMembersDeep(gid), subs = descendantGroupIds(gid);
-  if (ids.length || subs.length > 1) {
+  if (!skipConfirm && (ids.length || subs.length > 1)) {
     const ok = await uiConfirm('حذف المجموعة "' + g.name + '" وكل اللي جواها (' + ids.length + ' كائن)؟');
-    if (!ok) return;
+    if (!ok) return false;
   }
   try { delObjs(ids); } catch (e) { for (const id of ids) { try { delObj(id); } catch (_) {} } }
-  S.groups = S.groups.filter(x => !subs.includes(x.id));
-  S.selGroup = null; S.selSet = []; S.sel = null;
-  selSync(); hier(); chg();
+  S.groups = S.groups.filter(x => !subs.includes(x.id) && String(x.id) !== String(gid));
+  return true;
 }
 async function deleteSelection() {
-  if (S.selGroup != null && grpOf(S.selGroup)) return deleteGroup(S.selGroup);
-  const ids = selIds(); if (!ids.length) return;
+  const gids = [];
+  if (S.selGroup != null && grpOf(S.selGroup)) gids.push(S.selGroup);
+  for (const g of (S.selGroups || [])) if (g != null && gids.every(x => String(x) !== String(g))) gids.push(g);
+  const ids = selIds().slice();
+  // لو في مجموعات متحدة (حتى فاضية) نحذفها مع أعضائها
+  if (gids.length) {
+    let totalObjs = 0;
+    for (const gid of gids) totalObjs += grpMembersDeep(gid).length;
+    if (totalObjs || gids.length > 1) {
+      const ok = await uiConfirm('حذف ' + gids.length + ' مجموعة' + (totalObjs ? (' و' + totalObjs + ' كائن') : '') + '؟');
+      if (!ok) return;
+    }
+    for (const gid of gids) await deleteGroup(gid, true);
+    S.selGroup = null; S.selGroups = []; S.selSet = []; S.sel = null;
+    selSync(); hier(); chg();
+    return;
+  }
+  if (!ids.length) return;
   try { delObjs(ids); } catch (e) { for (const id of ids) { try { delObj(id); } catch (_) {} } }
-  S.selSet = []; S.sel = null; selSync(); hier();
+  S.selSet = []; S.sel = null; S.selGroups = [];
+  selSync(); hier();
 }
 function groupColorAt(i) {
   const h = (i * 137.508) % 360, band = Math.floor(i / 12), l = [60, 50, 70][band % 3], sat = [78, 64, 88][band % 3];
@@ -7284,11 +7423,29 @@ function hierMark() {
   // في وضع Ctrl: أحمر من أول كائن (مش بعد التاني)
   const multiSel = ids.size > 1 || (!!_hierMultiMode && ids.size >= 1);
   $$('#hier [data-id]').forEach(d => {
-    const on = ids.has(+d.dataset.id);
+    const on = ids.has(+d.dataset.id) || ids.has(d.dataset.id);
     d.classList.toggle('on', on);
     d.classList.toggle('multi', on && multiSel);
   });
-  $$('#hier [data-gid]').forEach(d => d.classList.toggle('on', S.selGroup != null && d.dataset.gid === S.selGroup));
+  $$('#hier [data-gid]').forEach(d => {
+    const gid = d.dataset.gid;
+    let on = (S.selGroup != null && String(gid) === String(S.selGroup))
+      || (Array.isArray(S.selGroups) && S.selGroups.some(x => String(x) === String(gid)));
+    let part = false;
+    if (!on) {
+      try {
+        const mem = grpMembersDeep(gid);
+        if (mem.length) {
+          const n = mem.filter(id => ids.has(id) || ids.has(+id)).length;
+          on = n === mem.length;
+          part = n > 0 && n < mem.length;
+        }
+      } catch (_) {}
+    }
+    d.classList.toggle('on', !!on);
+    d.classList.toggle('part', !!part);
+    d.classList.toggle('multi', (!!on || part) && multiSel);
+  });
 }
 /** افتح كل المجموعات الأب لكائن (أو لمجموعة) عشان الصف يظهر في الشجرة */
 function expandAncestorsFor(idOrGid, isGroup) {
@@ -7331,17 +7488,9 @@ function scrollHierRowIntoView(row) {
 }
 function hierRevealSel() {
   try {
+    /* ممنوع فتح سهم المجموعة تلقائياً — الفتح فقط بكليك على السهم نفسه */
     const ids = selIds();
-    let needHier = false;
-    if (S.selGroup != null && grpOf(S.selGroup)) {
-      if (expandAncestorsFor(S.selGroup, true)) needHier = true;
-    } else if (ids.length) {
-      for (const id of ids) {
-        if (expandAncestorsFor(id, false)) needHier = true;
-      }
-    }
-    if (needHier) hier();
-    else hierMark();
+    hierMark();
     const findRow = () => {
       const nodes = document.querySelectorAll('#hier [data-id], #hier [data-gid]');
       if (S.selGroup != null) {
@@ -14505,17 +14654,34 @@ const HawaWorldView = (() => {
       root.add(body);
       // عزل كامل عن مشهد البناء: أي setSky / scene.background / fog يتأثر على previewScene فقط
       const rtV = previewRt();
-      const gm = sandboxRun(root, true, () => runGameCode(def.code, bigGame(rtV, fakeO, root, previewScene), root), previewScene);
-      if (rtV.ups && rtV.ups.length) {
-        for (let pass = 0; pass < 2; pass++) {
+      const gm = sandboxRun(root, true, () => {
+        try { runGameCode(def.code, bigGame(rtV, fakeO, root, previewScene), root); }
+        catch (e) { console.warn('sobj viewer code', def.name, e); }
+      }, previewScene);
+      // فريمات كافية لبناء الشكل الكامل في العارض
+      if (typeof _sobjPumpUpdates === 'function') _sobjPumpUpdates(rtV, 24);
+      else if (rtV.ups && rtV.ups.length) {
+        for (let pass = 0; pass < 24; pass++) {
           for (let i = rtV.ups.length - 1; i >= 0; i--) {
             try { rtV.ups[i](0.016); } catch (_) {}
           }
         }
       }
+      if (typeof _sobjReparentLoose === 'function') _sobjReparentLoose(root, previewScene);
       killMedia(gm); sweepScriptUI();
-      root.traverse(x => { if (x.isLight) { x.intensity = 0; x.visible = false; } });
-      _sobjEnsureBodyVisible(root);
+      root.traverse(x => {
+        if (x.isLight) { x.intensity = 0; x.visible = false; }
+        if (x.userData && x.userData.__placeholder) { x.visible = false; return; }
+        if (x.isMesh || x.isSprite || x.isSkinnedMesh) { x.visible = true; x.frustumCulled = false; }
+      });
+      // أخفِ المكعب لو فيه شكل حقيقي (حتى noPick)
+      try {
+        if (typeof _sobjHasVisualContent === 'function') {
+          body.visible = !_sobjHasVisualContent(root, body);
+        } else {
+          _sobjEnsureBodyVisible(root);
+        }
+      } catch (_) { try { _sobjEnsureBodyVisible(root); } catch (_) {} }
     } catch (e) {
       console.warn('sobj viewer build', e);
       const fallback = new T.Mesh(
@@ -22234,8 +22400,9 @@ function _hawaPlayerBox(rt) {
   try {
     const R = rt || (typeof RT !== 'undefined' ? RT : null);
     if (!R || !R.p) return null;
-    const r = (typeof PR === 'number' ? PR : 0.34);
-    const h = (typeof PH === 'number' ? PH : 2.15);
+    /* v2.89.75: ارتفاع وقطر التصادم بيتحددوا من الشخصية نفسها (playerH/playerR) — لو مش متحددين نرجع للقياسي */
+    const r = R.playerR || (typeof PR === 'number' ? PR : 0.34);
+    const h = R.playerH || (typeof PH === 'number' ? PH : 2.15);
     const p = R.p;
     return {
       x0: p.x - r, x1: p.x + r,
@@ -22444,6 +22611,8 @@ function bigGame(rt, o, root, sceneOverride) {
   const scn = sceneOverride || scene;
   const G2 = {
     THREE: T, scene: scn,
+    /* v2.89.75: إعادة بناء تصادم الكائن البرمجي على الشكل المرئي الحالي (لازم بعد بناء الشخصية داخل السكربت) */
+    rebuildSolid() { try { _rebuildBigSolid(rt, o, root); } catch (_) {} },
     touch: TouchUI.apiFor(hudOwnerKey(o)),
     get renderer() { return (typeof R !== 'undefined') ? R : null; },
     get camera() { return (typeof cam !== 'undefined') ? cam : null; },
@@ -22549,6 +22718,15 @@ function bigGame(rt, o, root, sceneOverride) {
         get mesh() { return rt.rig && rt.rig.root; },
         setBodyScale(v) { rt.bodyScale = Math.max(0.2, Math.min(6, +v || 1)); return rt.bodyScale; },
         getBodyScale() { return rt.bodyScale || 1; },
+        /* v2.89.75: تصادم اللاعب مطابق للشخصية (h ارتفاع بالمتر، r نص القطر) — بيتقفل لو مش متحدد */
+        setCollider(h, r) {
+          const hh = +h, rr = +r;
+          rt.playerH = isFinite(hh) && hh > 0 ? Math.max(0.3, Math.min(6, hh)) : null;
+          rt.playerR = isFinite(rr) && rr > 0 ? Math.max(0.12, Math.min(1.2, rr)) : null;
+          return { h: rt.playerH || PH, r: rt.playerR || PR };
+        },
+        resetCollider() { rt.playerH = null; rt.playerR = null; return { h: PH, r: PR }; },
+        getCollider() { return { h: rt.playerH || PH, r: rt.playerR || PR }; },
         get yaw() { return rt.yaw; },
         set yaw(v) { rt.yaw = v; },
         get pitch() { return rt.pitch; },
@@ -23680,14 +23858,16 @@ function runBig(rt, o, root, code) {
   try { root.updateMatrixWorld(true); } catch (_) {}
   try { attachAnimFileDriver(rt, o, root); } catch (e) { console.warn('animFile driver', e); }
   // الكائن البرمجي الكبير بيتبني بالسكربت: بعد ما يتبني نعيد بناء تصادمه بأجزاء موديله الحقيقية
-  try {
-    if (o.solid && rt.dyn) {
-      rt.dyn = rt.dyn.filter(b => b && b._oid !== o.id);
-      const parts = partBoxes(root);
-      if (parts) { for (const p of parts) { p.mesh = root; p.dyn = 1; p.big = true; p._oid = o.id; rt.dyn.push(p); } }
-      else { const b = aabbBox(root); b.mesh = root; b.dyn = 1; b.big = true; b._oid = o.id; rt.dyn.push(b); }
-    }
-  } catch (_) {}
+  try { _rebuildBigSolid(rt, o, root); } catch (_) {}
+}
+/* v2.89.75: تصادم الكائن البرمجي = أجزاء شكله المرئي الحالي (مش المكعب الاحتياطي) */
+function _rebuildBigSolid(rt, o, root) {
+  if (!rt || !rt.dyn || !o || !o.solid || !root) return;
+  try { root.updateMatrixWorld(true); } catch (_) {}
+  rt.dyn = rt.dyn.filter(b => b && b._oid !== o.id);
+  const parts = partBoxes(root);
+  if (parts) { for (const p of parts) { p.mesh = root; p.dyn = 1; p.big = true; p._oid = o.id; rt.dyn.push(p); } }
+  else { const b = aabbBox(root); b.mesh = root; b.dyn = 1; b.big = true; b._oid = o.id; rt.dyn.push(b); }
 }
 /** حقن جسر الوقت في سكربتات الجيرافكس عشان linkSet/getShared يشتغلوا بدون تعديل يدوي */
 function injectGfxTimeBridge(code) {
@@ -26767,6 +26947,15 @@ async function _playStartImpl(opts) {
       // طيران: يلغي الجاذبية، Space طلوع و Shift نزول
       setFlying(on) { rt.flying = !!on; if (on) { rt.v.y = 0; } },
       isFlying() { return !!rt.flying; },
+      /* v2.89.75: تصادم مطابق لشكل الشخصية — h = الارتفاع الفعلي بالمتر، r = نص القطر (بيتقفل بين 0.12 و 1.2) */
+      setCollider(h, r) {
+        const hh = +h, rr = +r;
+        rt.playerH = isFinite(hh) && hh > 0 ? Math.max(0.3, Math.min(6, hh)) : null;
+        rt.playerR = isFinite(rr) && rr > 0 ? Math.max(0.12, Math.min(1.2, rr)) : null;
+        return { h: rt.playerH || PH, r: rt.playerR || PR };
+      },
+      resetCollider() { rt.playerH = null; rt.playerR = null; return { h: PH, r: PR }; },
+      getCollider() { return { h: rt.playerH || PH, r: rt.playerR || PR }; },
       setFirstPerson(on, opt) { return game.setFirstPerson(on, opt); },
       isFirstPerson() { return !!rt.fpMode; },
       getEyePosition() {
@@ -28389,7 +28578,7 @@ function _chainVis(n, root, memo) {
   return res;
 }
 function play(dt) {
-  const rt = RT, p = rt.p, v = rt.v, r = PR, h = PH;
+  const rt = RT, p = rt.p, v = rt.v, r = rt.playerR || PR, h = rt.playerH || PH; /* v2.89.75: تصادم مخصص للشخصية */
   rt.t += dt; rt.cd -= dt; rt.msgT -= dt;
   for (const x of rt.plats) { const a = x.o.p.axis | 0; x.m.position.set(...x.o.pos); x.m.position.setComponent(a, x.o.pos[a] + Math.sin(rt.t * x.o.p.speed) * x.o.p.amp); }
   for (let i = rt.ups.length - 1; i >= 0; i--) { let res; try { res = rt.ups[i](dt); } catch (e) { fail('script', e); res = false; } if (res === false) rt.ups.splice(i, 1); }
@@ -28839,7 +29028,7 @@ function frame(now) {
   if (now - ft > 500) {
     const f = Math.round(rc * 1000 / (now - ft)); const dr = fc; fc = 0; rc = 0; ft = now;
     if (S.mode === 'play') {
-      const el = $('#pFps'); if (el) el.textContent = f + ' FPS';
+      const el = $('#pFps'); if (el) { el.textContent = ''; el.style.display = 'none'; }
       if (S.playEdit) {
         const st = $('#stat'); if (st) st.textContent = f + ' FPS · اختبار حي · ' + S.objs.length + ' كائن';
       }
@@ -30928,22 +31117,18 @@ try {
   }, true);
 })();
 
-/* ===== مؤشر FPS: فوق كل الطبقات (أوفلاين وأونلاين) ===== */
+/* ===== مؤشر FPS: ملغي — المستخدم طلب إخفاء عارض الفريمات ===== */
 (function fpsOnTop(){
-  function init(){
-    const fps = document.getElementById('pFps'); if (!fps) return;
-    if (fps.parentNode !== document.body) document.body.appendChild(fps);
-    const play = document.getElementById('play');
-    setInterval(() => {
-      try {
-        if (fps.parentNode !== document.body) document.body.appendChild(fps);
-        else if (document.body.lastElementChild !== fps) document.body.appendChild(fps);
-        const on = !!play && !play.hidden && getComputedStyle(play).display !== 'none' && !play.classList.contains('embed-collapsed');
-        fps.style.display = on ? 'block' : 'none';
-      } catch (_) {}
-    }, 400);
+  function hide(){
+    try {
+      const fps = document.getElementById('pFps');
+      if (fps) { fps.style.display = 'none'; fps.hidden = true; fps.textContent = ''; }
+      const st = document.getElementById('stat');
+      if (st && /FPS/i.test(st.textContent || '')) st.textContent = '';
+    } catch (_) {}
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hide); else hide();
+  setInterval(hide, 2000);
 })();
 
 /* v2.89.46: زر «متجر الكائنات» (ثابت في قسمي البرمجة والكائنات البرمجية) — بيفتح الموقع برا التطبيق */
@@ -30965,3 +31150,13 @@ try {
     } catch (_) { try { window.open(URL_STORE, '_blank'); } catch (_2) { location.href = URL_STORE; } }
   }, true);
 })();
+
+
+document.addEventListener('hawa-chars-added', function (ev) {
+  try { pList(); } catch (_) {}
+  try { chg(); } catch (_) {}
+  try {
+    const d = ev && ev.detail;
+    if (d && d.id != null && typeof openEd === 'function') openEd(+d.id, 'script');
+  } catch (_) {}
+});

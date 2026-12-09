@@ -20,22 +20,3 @@ v2.89.63
 مهم: ابنِ APK جديد.
 
 تحديث: signAndEditExecutable=false بشكل دائم — البيلد مبقاش يعتمد على winCodeSign ولا Developer Mode.
-
----
-إصلاح أيقونة الـ exe (بعد v2.89.63):
-- package.json: signAndEditExecutable=true عشان rcedit يضمّن favicon.ico في HawaEngine.exe
-- build-pc.js: بيحاول أول حاجة يبني مع الأيقونة، ولو فشل بسبب winCodeSign/symbolic link (من غير Developer Mode)
-  بيمسح الكاش ويعيد، ولو لسه فاشل يرجع للبديل من غير أيقونة على الـ exe (التنصيب يشتغل).
-- عشان الأيقونة تظهر دايماً: فعّل Developer Mode من إعدادات ويندوز → Privacy & security → For developers
-  أو شغّل الـ build كـ Administrator مرة واحدة عشان يتفك كاش winCodeSign.
-
----
-إصلاح أيقونة الـ exe:
-- package.json: signAndEditExecutable=true
-- build-pc.js: يبني مع الأيقونة مباشرة، اتشالت خطوات winCodeSign والبديل بدون أيقونة
-
----
-أيقونة الـ exe من غير Developer Mode:
-- البيلد بـ signAndEditExecutable=false (ما فيش winCodeSign)
-- بعد النجاح: حقن favicon.ico في HawaEngine.exe بأداة resedit (JS نقي)
-- dependencies: resedit@2.0.3 + pe-library

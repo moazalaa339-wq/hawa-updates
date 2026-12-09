@@ -5079,7 +5079,7 @@ body:not(.is-mobile) #rail button {
 body:not(.is-mobile) #rail #railHist {
   display: none !important;
 }
-/* تشيك بوينت: نص أضيق */
+/* ريسبون: نص أضيق */
 #rail #bSpawns .bcap {
   font-size: 7.5px !important;
   max-width: 3.6em;
@@ -6016,12 +6016,14 @@ body.hv-dragging #play #pvp,body.hv-dragging #app canvas{pointer-events:none!imp
 #bar #bFullscreen i,body:not(.is-mobile) #bar #bFullscreen i{display:inline !important;max-width:none !important;width:auto !important;overflow:visible !important;text-overflow:clip !important;white-space:nowrap !important;font-size:12px !important}
 #mMore .mm-grid button{white-space:normal;overflow:visible;text-overflow:clip;text-align:center;line-height:1.25;min-width:0}
 
-/* ===== FPS فوق أي طبقة ===== */
-#pFps,#play #pFps,body.online-play #pFps,body.online-play #play #pFps{position:fixed !important;left:12px !important;right:auto !important;bottom:12px !important;inset-inline-start:auto !important;z-index:2147483647 !important;pointer-events:none !important}
-body.online-play #pFps,body.online-play #play #pFps{bottom:64px !important}
-#hawaPing{z-index:2147483646 !important}
-#pFps:empty{display:none !important}
-
+/* ===== FPS / عارض الفريمات — مخفي بطلب المستخدم ===== */
+#pFps,#play #pFps,body.online-play #pFps,body.online-play #play #pFps,
+#stat,#play #stat{
+  display:none !important;
+  visibility:hidden !important;
+  opacity:0 !important;
+  pointer-events:none !important;
+}
 /* منطقة الرجوع للمستوى الرئيسي: بدون نص، الوظيفة شغالة */
 #hier .h-root{min-height:22px;line-height:22px;font-size:0;color:transparent;overflow:hidden}
 #hawaPing{z-index:2147483646 !important}
@@ -7123,3 +7125,51 @@ body.is-mobile #buildSetPanel .bs-mobonly{display:block;margin-top:12px}
   touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #buildSetPanel .bs-seg button.on{background:rgba(45,226,196,.14);border-color:rgba(45,226,196,.55);color:#e8fff9}
 #buildSetPanel .bs-seg-hint{margin-top:6px;font-size:11px;color:#8a8498;line-height:1.45}
+
+
+/* زر Hawa Video — ذهبي بإطار المحرك */
+#secs [data-sec="video"],
+#mSecs [data-sec="video"],
+.sec-video-gold {
+  color: var(--gold, #ffbe3d) !important;
+  border: 1px solid rgba(255,190,61,.45) !important;
+  background: linear-gradient(165deg, rgba(255,190,61,.16), rgba(255,190,61,.06)) !important;
+  box-shadow: 0 0 0 1px rgba(255,190,61,.12), inset 0 1px 0 rgba(255,255,255,.06);
+  border-radius: 10px !important;
+  font-weight: 800 !important;
+}
+#secs [data-sec="video"].on,
+#mSecs [data-sec="video"].on,
+.sec-video-gold.on {
+  background: linear-gradient(165deg, rgba(255,190,61,.28), rgba(255,190,61,.12)) !important;
+  border-color: rgba(255,190,61,.75) !important;
+  color: #ffe6a3 !important;
+  box-shadow: 0 0 14px rgba(255,190,61,.25);
+}
+.sec-video-ico {
+  filter: drop-shadow(0 0 4px rgba(255,190,61,.55));
+}
+/* زر الاتصال 🔗 على كروت الملفات */
+.pc-act-link {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  opacity: .9;
+}
+.pc-act-link.is-linked {
+  color: #34d399 !important;
+  text-shadow: 0 0 8px rgba(52,211,153,.45);
+}
+
+/* مجموعة محددة جزئياً في المتعدد */
+#hier .h-grp.part {
+  background: rgba(255,190,61,.12) !important;
+  border-inline-start-width: 3px;
+}
+#hier .h-grp.on {
+  background: rgba(45,226,196,.14) !important;
+}
+
+/* v2.89.72: زر الاتصال/الحالة 🔗 ممنوع يظهر على كروت الملفات في أي قسم (موبايل/كمبيوتر) */
+.pcard .pc-act-link, .pc-act-link { display: none !important; }

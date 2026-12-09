@@ -191,15 +191,41 @@ function init() {
   }
   wireEvents(au);
 
-  // فحص تلقائي صامت بعد التشغيل
-  try {
-    status.manual = false;
-    au.checkForUpdates().catch((e) => {
+  // فحص تلقائي صامت بعد التشغيل + فحص دوري كل 3 دقايق + عند التركيز على النافذة
+  // عشان لو نزل إصدار جديد بعد ما المحرك فتح (مثلاً 1.5 ثم 1.6) يظهر بدون إعادة تشغيل
+  const doSilentCheck = () => {
+    try {
+      if (downloading) return;
+      if (status.state === 'downloading' || status.state === 'downloaded' || status.state === 'installing') return;
+      status.manual = false;
+      // كسر كاش latest.yml على GitHub/CDN
+      try {
+        if (au.requestHeaders) au.requestHeaders = Object.assign({}, au.requestHeaders || {}, {
+          'Cache-Control': 'no-cache',
+          'Pragma': 'no-cache'
+        });
+      } catch (_) {}
+      au.checkForUpdates().catch((e) => {
+        setErr((e && e.message) || String(e), { manual: false });
+      });
+    } catch (e) {
       setErr((e && e.message) || String(e), { manual: false });
-    });
-  } catch (e) {
-    setErr((e && e.message) || String(e), { manual: false });
-  }
+    }
+  };
+  doSilentCheck();
+  try {
+    if (!global.__hawaUpdInterval) {
+      global.__hawaUpdInterval = setInterval(doSilentCheck, 3 * 60 * 1000);
+    }
+  } catch (_) {}
+  try {
+    if (!global.__hawaUpdFocus) {
+      global.__hawaUpdFocus = true;
+      app.on('browser-window-focus', () => {
+        try { setTimeout(doSilentCheck, 600); } catch (_) {}
+      });
+    }
+  } catch (_) {}
 }
 
 async function check(manual) {
@@ -224,6 +250,12 @@ async function check(manual) {
 
   try {
     setStatus({ state: 'checking', message: '', percent: 0, transferred: 0, total: 0, manual: !!manual });
+    try {
+      if (au.requestHeaders) au.requestHeaders = Object.assign({}, au.requestHeaders || {}, {
+        'Cache-Control': 'no-cache',
+        'Pragma': 'no-cache'
+      });
+    } catch (_) {}
     await au.checkForUpdates();
   } catch (e) {
     setErr((e && e.message) || String(e), { manual: !!manual });

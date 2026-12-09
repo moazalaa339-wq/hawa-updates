@@ -46,6 +46,7 @@
 <link rel="stylesheet" href="hawa-video-theme.css">
 <link rel="stylesheet" href="hawa-video-pro.css">
 <link rel="stylesheet" href="hawa-video-mobile.css">
+<link rel="stylesheet" href="hawa-chars.css">
 <script src="hawa-fx.js"></script>
 <meta name="theme-color" content="#0b0912">
 <meta name="mobile-web-app-capable" content="yes">
@@ -107,7 +108,8 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
       <button data-sec="objects" class="on"><span data-ic="objects"></span>الكائنات</button>
       <button data-sec="prog"><span data-ic="prog"></span>البرمجة</button>
       <button data-sec="sobj"><span data-ic="sobj"></span>الكائنات البرمجية</button>
-      <button data-sec="video" id="secVideo" title="Hawa Video — المشاهد والكات سين والـ HUD"><span>🎬</span>Hawa Video</button>
+      <button data-sec="video" id="secVideo" class="sec-video-gold" title="Hawa Video — المشاهد والكات سين والـ HUD"><span class="sec-video-ico" data-ic="film"></span>Hawa Video</button>
+      <button data-sec="chars" id="secChars" class="sec-chars-gold" title="صانع الشخصيات — Hawa Character Studio"><span data-ic="chars"></span>صانع الشخصيات</button>
       <button data-sec="progress" id="secProgress"><span data-ic="save"></span>تقدم</button>
     </nav>
 
@@ -144,11 +146,11 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
       <button data-tool="select" class="on" title="تحديد"><span data-ic="cursor"></span><i class="bcap">تحديد</i></button>
       <button data-tool="place" title="وضع"><span data-ic="plus"></span><i class="bcap">وضع</i></button>
       <button data-tool="delete" title="حذف"><span data-ic="trash"></span><i class="bcap">حذف</i></button>
-      <button data-tool="boxdel" title="حذف محيطي" id="bBoxDel" aria-label="حذف محيطي" class="tool-cap"><span data-ic="marquee"></span><i class="bcap tool-bcap">حذف محيطي</i></button>
-      <button data-tool="boxsel" title="تحديد محيطي" id="bBoxSel" aria-label="تحديد محيطي" class="tool-cap"><span data-ic="objects"></span><i class="bcap tool-bcap">تحديد محيطي</i></button>
+      <button data-tool="boxdel" title="حذف محيطي" id="bBoxDel" aria-label="حذف محيطي" class="tool-cap"><span data-ic="boxdel"></span><i class="bcap tool-bcap">حذف محيطي</i></button>
+      <button data-tool="boxsel" title="تحديد محيطي" id="bBoxSel" aria-label="تحديد محيطي" class="tool-cap"><span data-ic="boxsel"></span><i class="bcap tool-bcap">تحديد محيطي</i></button>
     </div>
     <div class="rail-group">
-      <button id="bSpawns" title="تشيك بوينت"><span data-ic="flag"></span><span class="snap-l" id="spawnN">0</span><i class="bcap">تشيك بوينت</i></button>
+      <button id="bSpawns" title="ريسبون"><span data-ic="respawn"></span><span class="snap-l" id="spawnN">0</span><i class="bcap">ريسبون</i></button>
       <button id="bCoordRail" title="الإحداثيات"><span data-ic="grid"></span><i class="bcap">إحداثيات</i></button>
       <button id="bPadRail" type="button" class="pad-rail-btn" title="تفعيل الدراع (كونترولر بلايستيشن)"><span class="pad-ico"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 6h10a4 4 0 0 1 3.9 4.9l-1 4.2A2.5 2.5 0 0 1 17.5 17.5l-1.4-1.6H7.9l-1.4 1.6A2.5 2.5 0 0 1 2.1 15.1l-1-4.2A4 4 0 0 1 7 6z"/><path d="M6.5 9.5v3M5 11h3"/><circle cx="15.5" cy="10" r=".7" fill="currentColor"/><circle cx="17.7" cy="12.2" r=".7" fill="currentColor"/></svg></span><i class="bcap">دراع</i></button>
       <button id="bProgressRail" type="button" class="progress-rail-btn" title="تفعيل قسم حفظ التقدم" aria-pressed="false"><span data-ic="save"></span><i class="bcap">تقدم</i></button>
@@ -164,7 +166,8 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
       <button type="button" data-sec="objects" class="on"><span data-ic="objects"></span>الكائنات</button>
       <button type="button" data-sec="prog"><span data-ic="prog"></span>البرمجة</button>
       <button type="button" data-sec="sobj"><span data-ic="sobj"></span>برمجي</button>
-      <button type="button" data-sec="video"><span>🎬</span>Editor</button>
+      <button type="button" data-sec="video" class="sec-video-gold"><span class="sec-video-ico" data-ic="film"></span>Editor</button>
+      <button type="button" data-sec="chars" class="sec-chars-gold"><span data-ic="chars"></span>شخصيات</button>
       <button type="button" data-sec="progress" id="dockSecProgress"><span data-ic="save"></span>تقدم</button>
     </div>
 
@@ -174,7 +177,7 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
     </div>
 
     <div id="progP" hidden>
-      <a class="hawa-objstore-btn" href="https://codak-felhawa.site" target="_blank" rel="noopener noreferrer" data-objstore="1">🛒 متجر الكائنات</a>
+      <a class="hawa-objstore-btn" href="https://codak-felhawa.site/products.html" target="_blank" rel="noopener noreferrer" data-objstore="1">🛒 متجر الملفات البرمجية</a>
       <div class="sub"><span>ملفات البرمجة</span><span id="pCount" class="mut">0</span></div>
       <div class="row">
         <button type="button" id="pDlAll" class="media-btn" title="تحميل كل ملفات القسم كـ ZIP">⬇ تحميل الكل</button>
@@ -190,7 +193,7 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
     </div>
 
     <div id="sobjP" hidden>
-      <a class="hawa-objstore-btn" href="https://codak-felhawa.site" target="_blank" rel="noopener noreferrer" data-objstore="1">🛒 متجر الكائنات</a>
+      <a class="hawa-objstore-btn" href="https://codak-felhawa.site/products.html" target="_blank" rel="noopener noreferrer" data-objstore="1">🛒 متجر الكائنات البرمجية</a>
       <div class="sub"><span>كائنات برمجية</span><span id="sCount" class="mut">0</span></div>
       <div class="row sobj-toolbar">
         <button type="button" id="sDlAll" class="media-btn" title="تحميل كل ملفات القسم كـ ZIP">⬇ تحميل الكل</button>
@@ -207,8 +210,8 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
     </div>
 
     <div id="progressP" hidden>
-      <div class="sub"><span>حفظ التقدم</span><span id="prCount" class="mut">0</span></div>
-      <p class="mut small" style="margin:0 0 8px;line-height:1.45">برمجة حفظ/تحميل التقدم. الوسائط من <b>بارامترات الملف</b> (⚙) عبر ملفاتي. أوفلاين = لاعب واحد · أونلاين = حسب اسم اللاعب.</p>
+      <a class="hawa-objstore-btn" href="https://codak-felhawa.site/products.html" target="_blank" rel="noopener noreferrer" data-objstore="1">🛒 متجر البرمجيات</a>
+      <div class="sub"><span>ملفات التقدم</span><span id="prCount" class="mut">0</span></div>
       <div class="row">
         <button type="button" id="prDlAll" class="media-btn" title="تحميل كل ملفات القسم كـ ZIP">⬇ تحميل الكل</button>
         <button id="prNew" class="pri">＋ ملف جديد</button>
@@ -220,6 +223,7 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
       <div id="prList"></div>
     </div>
     <div id="videoP" hidden></div>
+    <div id="charsP" hidden></div>
   </aside>
 
   <!-- منطقة العرض -->
@@ -473,7 +477,8 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
     <button type="button" id="mSecObjects" data-m-sec="objects" class="on" aria-label="الكائنات"><span>🧱</span><i>كائنات</i></button>
     <button type="button" id="mSecProg" data-m-sec="prog" aria-label="البرمجة"><span>&lt;/&gt;</span><i>برمجة</i></button>
     <button type="button" id="mSecSobj" data-m-sec="sobj" aria-label="كائنات برمجية"><span>⚙</span><i>برمجي</i></button>
-    <button type="button" id="mSecVideo" data-m-sec="video" aria-label="Hawa Video"><span>🎬</span><i>فيديو</i></button>
+    <button type="button" id="mSecVideo" data-m-sec="video" aria-label="Hawa Video"><span data-ic="film"></span><i>فيديو</i></button>
+    <button type="button" id="mSecChars" data-m-sec="chars" aria-label="صانع الشخصيات"><span data-ic="chars"></span><i>شخصيات</i></button>
     <button type="button" id="mSecProgress" data-m-sec="progress" aria-label="حفظ التقدم"><span>💾</span><i>تقدم</i></button>
   <button type="button" id="mSideBtn" aria-label="المشهد والخصائص"><span>📋</span><i>مشهد</i></button>
   </div>
@@ -610,6 +615,10 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
 <script src="hawa-joints.js"></script>
 <script src="engine.js"></script>
 <script src="hawa-video.js"></script>
+<script src="hawa-char-source.js"></script>
+<script src="hawa-chars.js"></script>
+<script src="hawa-char-auto.js"></script>
+<script src="hawa-char-studio.js"></script>
 <script src="hawa-video-icons.js"></script>
 <script src="vr-shapes.js"></script>
 <script src="hawa-vr-editor.js"></script>

@@ -1,7 +1,7 @@
 {
   "name": "hawa-engine",
   "productName": "HawaEngine",
-  "version": "2.89.71",
+  "version": "2.89.72",
   "description": "Hawa Engine - محرك ألعاب مصري",
   "main": "main.js",
   "private": true,
@@ -23,9 +23,7 @@
     "electron-builder": "^24.13.3",
     "@capacitor/android": "^6.2.0",
     "@capacitor/cli": "^6.2.0",
-    "@capacitor/core": "^6.2.0",
-    "resedit": "2.0.3",
-    "pe-library": "^1.0.1"
+    "@capacitor/core": "^6.2.0"
   },
   "dependencies": {
     "electron-updater": "^6.3.9"

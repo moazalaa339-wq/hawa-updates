@@ -138,7 +138,7 @@
   const ANIM_C = new Map(); // كاش تحليل ملفات الحركة
   const st = {
     pane: 'sobj', paneQ: '', tool: 'select', gmode: 'move', armed: null, ghostKey: '', ghostSnap: true,
-    sel: [], selKey: null, selComp: null, view: 'all', viewCam: false,
+    sel: [], selGroups: [], selKey: null, selComp: null, view: 'all', viewCam: false,
     t: 0, playing: false, recording: false, recStart: 0, loop: false,
     drag: null, animDrag: null, animJust: false, animEdit: null, animFolderSel: '', fxEdit: null,
     orb: { tx: 0, ty: 1, tz: 0, yaw: 0.8, pitch: 0.5, dist: 22 }, copyFmt: 'text', playRate: 1, moveSpeed: 1,
@@ -1253,9 +1253,11 @@
   /* v2.89.40: محاور محلية — الحجم دايماً Local، والنقل يختار Global/Local (بيتذكر) */
   function gzSpace() { if (!st.space) { try { st.space = localStorage.getItem('hawaVSpace') === 'local' ? 'local' : 'global'; } catch (_) { st.space = 'global'; } } return st.space; }
   function gzLocalOn() {
+    /* دوران + حجم: دائماً Local (محاور الكائن). نقل: حسب Global/Local */
     const os = selObjs();
     if (os.length !== 1 || st.selComp) return null;
-    if (st.gmode === 'scale' || st.gmode === 'rotate' || (st.gmode === 'move' && gzSpace() === 'local')) return os[0];
+    if (st.gmode === 'scale' || st.gmode === 'rotate') return os[0];
+    if (st.gmode === 'move' && gzSpace() === 'local') return os[0];
     return null;
   }
   function gzQuat(o) { return new THREE.Quaternion().setFromEuler(new THREE.Euler((o.rot[0] || 0) * Math.PI / 180, (o.rot[1] || 0) * Math.PI / 180, (o.rot[2] || 0) * Math.PI / 180, o.kind === 'camera' ? 'YXZ' : 'XYZ')); }
@@ -3635,9 +3637,9 @@
     st.sel = ids.slice();
     st.selKey = null; st.selLayer = null;
     st.selComp = null;
+    if (!opt || !opt.keepGroups) st.selGroups = [];
     renderPane(); renderTL(); syncLockUi();
     syncXfPanel(); try { syncSpUi(); } catch (_) {}
-    // إبراز فوري في قائمة المشهد
     try { renderScenes(); } catch (_) {}
     requestAnimationFrame(scrollToSelRow);
     if (!opt || opt.reveal !== false) revealScn(st.sel[0]);
@@ -3928,7 +3930,8 @@
         const gpos = stage.gizmo.position.clone();
         const r = cv.getBoundingClientRect();
         const toS = v => { const p = v.clone().project(stage.ecam); return { x: (p.x + 1) / 2 * r.width, y: (1 - p.y) / 2 * r.height }; };
-        const AXW = (gz.gm === 'move' || gz.gm === 'scale') ? axW(gz.axis) : axV(gz.axis);
+        // نقل Local أو حجم (دائماً Local): اتجاه المحور مع الكائن
+        const AXW = (gz.gm === 'scale' || (gz.gm === 'move' && gzSpace() === 'local')) ? axW(gz.axis) : axV(gz.axis);
         const a0 = toS(gpos), a1 = toS(gpos.clone().add(AXW));
         const vx = a1.x - a0.x, vy = a1.y - a0.y, L = Math.hypot(vx, vy) || 1;
         // مهم: لو محدد جزء (مكون) نحرّك الجزء مش الأب — غير كده المكعبات/الأجزاء ما تتحركش
@@ -3940,13 +3943,15 @@
             return { o: o, x: x, pos: (x.pos || [0, 0, 0]).slice(), rot: (x.rot || [0, 0, 0]).slice(), scl: (x.scl || [1, 1, 1]).slice() };
           })
         };
-        st.drag.axw = AXW; st.drag.local = !!gzLocalOn() && gz.gm === 'move';
+        st.drag.axw = AXW; st.drag.local = (gz.gm === 'move' && gzSpace() === 'local');
+        st.drag.scaleLocal = (gz.gm === 'scale');
         if (gz.gm === 'uniform') { st.drag.c0 = toS(gpos); st.drag.d0 = Math.max(6, Math.hypot(e.clientX - st.drag.c0.x, e.clientY - st.drag.c0.y)); }
         if (gz.gm === 'rotate') {
-          const lo = gzLocalOn();
+          // دوران دائماً Local لكائن واحد
+          const lo = objs.length === 1 ? objs[0] : null;
           const nW = lo ? axW(gz.axis) : axV(gz.axis);
           st.drag.B = ringBasis(nW); st.drag.c = gpos.clone(); st.drag.acc = 0;
-          st.drag.rq0 = (lo && objs.length === 1) ? gzQuat(lo) : null;
+          st.drag.rq0 = lo ? gzQuat(lo) : null;
           st.drag.rEul = (lo && lo.kind === 'camera') ? 'YXZ' : 'XYZ';
           // لو الحلقة شبه جنب للكاميرا: تدوير بالسحب على مماس الحلقة (ثابت وبيمشي مع الصباع من أي زاوية)
           const rayD = stage.ray.ray.direction.clone(); stage.ray.setFromCamera(toNdc(e), stage.ecam);
@@ -6293,7 +6298,8 @@ function setToolUi(tool) {
     const gid = esc(g.id);
     const mem = grpMembers(g.id);
     const nSel = mem.filter(o => st.sel.includes(o.id)).length;
-    const cls = (mem.length && nSel === mem.length) ? ' on' : (nSel ? ' part' : '');
+    const grpSel = Array.isArray(st.selGroups) && st.selGroups.some(x => String(x) === String(g.id));
+    const cls = (grpSel || (mem.length && nSel === mem.length)) ? ' on' : (nSel ? ' part' : '');
     const chk = st.view === 'pick' ? `<span class="hv-chk${pickState(mem.map(o => o.id))}" data-pickgrp="${gid}" title="علّم كل اللي جوه المجموعة"></span>` : '';
     let h = '';
     if (st.grpEdit === g.id) {
@@ -6357,25 +6363,40 @@ function setToolUi(tool) {
       if (inp) { inp.focus(); inp.select(); }
     }
   }
-  // تحديد كل الكائنات اللي جوه المجموعة (أو إضافتها لو Shift)
+  // تحديد كل الكائنات اللي جوه المجموعة (Ctrl/Shift = تبديل متعدد)
   function selGroupMembers(gid, add) {
     const ids = grpMembers(gid).map(o => o.id);
+    if (!Array.isArray(st.selGroups)) st.selGroups = [];
     if (add) {
       const s = st.sel.slice();
-      for (const id of ids) if (s.indexOf(id) < 0) s.push(id);
-      select(s, { reveal: false });
+      const gset = new Set(st.selGroups.map(String));
+      const memOn = ids.length > 0 && ids.every(id => s.indexOf(id) >= 0);
+      const grpOn = gset.has(String(gid));
+      if (memOn || grpOn) {
+        const next = s.filter(id => ids.indexOf(id) < 0);
+        gset.delete(String(gid));
+        st.selGroups = [...gset];
+        select(next, { reveal: false, keepGroups: true });
+      } else {
+        for (const id of ids) if (s.indexOf(id) < 0) s.push(id);
+        gset.add(String(gid));
+        st.selGroups = [...gset];
+        select(s, { reveal: false, keepGroups: true });
+      }
       return;
     }
-    if (!ids.length) hint('المجموعة فاضية — اسحب كائن عليها');
-    select(ids, { reveal: false });
+    st.selGroups = [gid];
+    if (!ids.length) {
+      select([], { reveal: false, keepGroups: true });
+      try { renderScenes(); } catch (_) {}
+      return;
+    }
+    select(ids, { reveal: false, keepGroups: true });
   }
-  // يفتح كل المجموعات اللي فوق الكائن، ويعمل سكرول لحد ما يبان في القائمة
+  // سكرول للكائن في القائمة فقط — ممنوع فتح السهم تلقائياً
   function revealScn(id) {
     const o = id ? oById(id) : null;
     if (!o) return;
-    let opened = false;
-    for (const g of grpChain(oGrpOf(o))) if (!g.open) { g.open = true; opened = true; }
-    if (opened) { touch(); renderScenes(); }
     requestAnimationFrame(() => scrollScnTo(id));
   }
   function scrollScnTo(id) {
@@ -6473,18 +6494,24 @@ function setToolUi(tool) {
     touch(); renderTL();
     hint('اتفكّت المجموعة: ' + g.name);
   }
-  async function grpDeleteAll(gid) {
+  async function grpDeleteAll(gid, skipConfirm) {
     const g = grpById(gid); if (!g) return;
     const mem = grpMembers(gid).map(o => o.id);
-    const ok = await askConfirm('حذف المجموعة «' + g.name + '» وكل الكائنات اللي جواها (' + mem.length + ')؟');
-    if (!ok) return;
+    if (!skipConfirm) {
+      const msg = mem.length
+        ? ('حذف المجموعة «' + g.name + '» وكل الكائنات اللي جواها (' + mem.length + ')؟')
+        : ('حذف المجموعة الفارغة «' + g.name + '»؟');
+      const ok = await askConfirm(msg);
+      if (!ok) return;
+    }
     const dead = new Set([gid]);
     let grew = true;
     while (grew) { grew = false; for (const x of cur.groups) if (!dead.has(x.id) && x.parent != null && dead.has(x.parent)) { dead.add(x.id); grew = true; } }
     if (mem.length) deleteObjs(mem);
     cur.groups = cur.groups.filter(x => !dead.has(x.id));
+    if (Array.isArray(st.selGroups)) st.selGroups = st.selGroups.filter(x => !dead.has(x) && String(x) !== String(gid));
     st.scnMenu = null;
-    touch(); renderTL();
+    touch(); renderTL(); renderScenes();
   }
   function flyToSet(objs) {
     if (!objs.length) return;
@@ -7222,7 +7249,7 @@ function setToolUi(tool) {
   }
   // Delete / زرار حذف: الأولوية للحركة المحددة، بعدين الكي، والكائن بس لو اتحدد صراحةً
   // allowObjects = false: من الكيبورد — بيمسح الحركة أو الكي بس، ومش بيمسح كائن أبداً (ضغطة غلط ما تمسحش الكائن)
-  function deleteSelected(allowObjects) {
+    function deleteSelected(allowObjects) {
     const sl = st.selLayer;
     if (sl) {
       const o = oById(sl.oid);
@@ -7231,10 +7258,20 @@ function setToolUi(tool) {
     }
     if (deleteSelectedKey()) return;
     if (allowObjects === false) { tip('الكيبورد بيمسح الكي أو الحركة بس — لمسح الكائن استخدم زرار 🗑 حذف'); return; }
+    const gids = (st.selGroups || []).slice();
     const ids = st.sel.filter(id => id !== 'cam');
+    if (gids.length) {
+      (async () => {
+        for (const gid of gids) await grpDeleteAll(gid, true);
+        st.selGroups = [];
+        st.sel = [];
+        touch(); renderTL(); renderScenes();
+      })();
+      return;
+    }
     if (ids.length) { deleteObjs(ids); return; }
-    tip('اختار كي فريم أو حركة أو كائن الأول');
   }
+
   function zoomBy(f) {
     if (!cur) return;
     cur.zoom = clamp(cur.zoom * f, ZMIN, ZMAX);
