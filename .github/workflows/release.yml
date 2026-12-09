@@ -85,19 +85,12 @@ jobs:
       - name: Verify build files
         run: node verify-build.js
 
-      - name: Build and publish installer
+      - name: Build unpacked app (no installer yet)
         shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        # على windows-latest: أول محاولة كاملة؛ لو فشل winCodeSign نعيد بدون تعديل exe ثم نطبّق الأيقونة بـ rcedit
         run: |
           set -e
-          if npx electron-builder --win --publish always; then
-            echo "electron-builder OK"
-          else
-            echo "إعادة المحاولة بدون signAndEditExecutable..."
-            npx electron-builder --win --publish always -c.win.signAndEditExecutable=false
-          fi
+          # أول خطوة: فك الـ app بس (بدون installer) عشان نعدّل الـ exe قبل ما يتعبّى في الـ Setup
+          npx electron-builder --win --dir -c.win.signAndEditExecutable=false
 
       - name: Apply engine icon to HawaEngine.exe
         shell: bash
@@ -106,15 +99,15 @@ jobs:
           EXE="release/win-unpacked/HawaEngine.exe"
           ICO="favicon.ico"
           if [ ! -f "$EXE" ]; then
-            echo "WARNING: $EXE not found — skip icon"
-            exit 0
+            echo "ERROR: $EXE not found"
+            exit 1
           fi
           if [ ! -f "$ICO" ]; then
             ICO="build/icon.ico"
           fi
           if [ ! -f "$ICO" ]; then
-            echo "WARNING: no icon file"
-            exit 0
+            echo "ERROR: no icon file"
+            exit 1
           fi
           RCEDIT=$(find "$LOCALAPPDATA/electron-builder/Cache" "$HOME/AppData/Local/electron-builder/Cache" -name 'rcedit*.exe' 2>/dev/null | head -1 || true)
           if [ -n "$RCEDIT" ] && [ -f "$RCEDIT" ]; then
@@ -122,7 +115,16 @@ jobs:
             "$RCEDIT" "$EXE" --set-icon "$ICO" && echo "✔ icon applied via cache rcedit" && exit 0
           fi
           echo "trying npx @electron/rcedit..."
-          npx --yes @electron/rcedit "$EXE" --set-icon "$ICO" && echo "✔ icon applied via npx" || echo "WARNING: could not set exe icon (installer icons still OK)"
+          npx --yes @electron/rcedit "$EXE" --set-icon "$ICO" && echo "✔ icon applied via npx" || { echo "ERROR: could not set exe icon"; exit 1; }
+
+      - name: Build and publish installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          # الـ installer بيتبني من win-unpacked اللي الأيقونة اتطبقت عليه
+          npx electron-builder --win nsis --prepackaged release/win-unpacked --publish always
 
   android:
     name: Android APK (موبايل)
