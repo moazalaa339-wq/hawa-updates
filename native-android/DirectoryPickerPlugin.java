@@ -35,6 +35,7 @@ public class DirectoryPickerPlugin extends Plugin {
     private static final String PREFS = "hawa_dirs";
     private String pendingExportB64 = null;
     private String pendingExportName = null;
+    private String docWantName = null; // v2.89.81: الاسم اللي طلبناه، عشان نصلّح الامتداد لو المزوّد حذفه
     private OutputStream docOut = null;
     private Uri docUri = null;
     private long docWritten = 0;
@@ -120,6 +121,7 @@ public class DirectoryPickerPlugin extends Plugin {
         String fileName = call.getString("fileName", "hawa-export.zip");
         String mime = call.getString("mime", "application/zip");
         closeDocQuietly();
+        docWantName = fileName;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType(mime != null ? mime : "application/octet-stream");
@@ -177,6 +179,13 @@ public class DirectoryPickerPlugin extends Plugin {
         long actual = -1;
         try {
             if (docOut != null) { docOut.flush(); docOut.close(); }
+            /* v2.89.81: بعض مزوّدي الملفات بيحذفوا .zip من الاسم — نرجّعه بعد الإغلاق */
+            if (docWantName != null && docWantName.toLowerCase().endsWith(".zip") && docUri != null) {
+                try {
+                    DocumentFile df = DocumentFile.fromSingleUri(getContext(), docUri);
+                    if (df != null && (df.getName() == null || !df.getName().toLowerCase().endsWith(".zip"))) df.renameTo(docWantName);
+                } catch (Exception ignored) {}
+            }
         } catch (Exception e) {
             docOut = null;
             call.reject("docEnd: " + e.getMessage());

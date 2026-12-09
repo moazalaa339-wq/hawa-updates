@@ -290,38 +290,89 @@
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   }
 
-  function paintHeadIcon(canvas, p) {
-    const c = fullCfg(p), ctx = canvas.getContext('2d'), s = canvas.width;
-    ctx.clearRect(0, 0, s, s);
-    const grd = ctx.createRadialGradient(s * 0.35, s * 0.3, 2, s * 0.5, s * 0.5, s * 0.55);
-    grd.addColorStop(0, '#3a3048'); grd.addColorStop(1, '#16121f');
-    ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(s / 2, s / 2, s / 2, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = c.jacket; ctx.fillRect(s * 0.2, s * 0.8, s * 0.6, s * 0.2);
-    ctx.fillStyle = c.skin; ctx.beginPath(); ctx.arc(s / 2, s * 0.52, s * 0.27, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = c.hair; ctx.beginPath(); ctx.ellipse(s / 2, s * 0.4, s * 0.28, s * 0.17, 0, Math.PI, 0); ctx.fill();
-    if (c.hairStyle === 'long') { ctx.fillRect(s * 0.21, s * 0.4, s * 0.1, s * 0.34); ctx.fillRect(s * 0.69, s * 0.4, s * 0.1, s * 0.34); }
-    if (c.hairStyle === 'bun') { ctx.beginPath(); ctx.arc(s / 2, s * 0.17, s * 0.09, 0, Math.PI * 2); ctx.fill(); }
-    ctx.fillStyle = '#111';
-    ctx.beginPath(); ctx.arc(s * 0.4, s * 0.52, s * 0.035, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(s * 0.6, s * 0.52, s * 0.035, 0, Math.PI * 2); ctx.fill();
-    if (c.beard) { ctx.fillStyle = c.hair; ctx.fillRect(s * 0.38, s * 0.68, s * 0.24, s * 0.09); }
-    if (c.glasses) { ctx.strokeStyle = '#222'; ctx.lineWidth = 2; ctx.strokeRect(s * 0.31, s * 0.47, s * 0.15, s * 0.1); ctx.strokeRect(s * 0.54, s * 0.47, s * 0.15, s * 0.1); }
-    const a = (p.acc || []).map(k => String(k).split(':')[0]);
-    if (a.includes('crown')) { ctx.fillStyle = '#f5c542'; ctx.fillRect(s * 0.3, s * 0.15, s * 0.4, s * 0.1); }
-    if (a.includes('cap')) { ctx.fillStyle = '#1d4ed8'; ctx.fillRect(s * 0.25, s * 0.2, s * 0.5, s * 0.1); }
-    if (a.includes('tophat')) { ctx.fillStyle = '#16161d'; ctx.fillRect(s * 0.33, s * 0.05, s * 0.34, s * 0.22); ctx.fillRect(s * 0.22, s * 0.25, s * 0.56, s * 0.04); }
-    if (a.includes('headphones')) { ctx.fillStyle = '#6366f1'; ctx.fillRect(s * 0.16, s * 0.42, s * 0.08, s * 0.18); ctx.fillRect(s * 0.76, s * 0.42, s * 0.08, s * 0.18); }
-    if (a.includes('bandana')) { ctx.fillStyle = '#ea580c'; ctx.fillRect(s * 0.23, s * 0.3, s * 0.54, s * 0.06); }
-    if (a.includes('halo')) { ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(s / 2, s * 0.1, s * 0.2, s * 0.05, 0, 0, Math.PI * 2); ctx.stroke(); }
+  /* ===== صورة الراس الحقيقية لكل شخصية (v2.89.81) =====
+     مش رمز ولا رسمة 2D: كل شخصية بتتبني بنفس rig المحرك + نفس الإكسسوارات اللي في المسرح،
+     وبتتصوّر الراس بس (من فوق الكتف) بمحرك 3D صغير، والنتيجة صورة PNG بتتخزن في الذاكرة. */
+  let headR = null, headS = null, headC = null, headBusy = false;
+  const headCache = new Map();          // id -> dataURL
+
+  function ensureHeadRenderer() {
+    if (headR) return true;
+    try {
+      headR = new T.WebGLRenderer({ canvas: document.createElement('canvas'), antialias: true, alpha: true, preserveDrawingBuffer: true });
+      headR.setPixelRatio(1); headR.setSize(256, 256, false);
+      headS = new T.Scene();
+      headS.add(new T.HemisphereLight(0xffe6c8, 0x1a1430, 0.95));
+      const key = new T.DirectionalLight(0xfff0d0, 1.2); key.position.set(2.5, 5, 3.5); headS.add(key);
+      const fill = new T.DirectionalLight(0xa78bfa, 0.45); fill.position.set(-3, 2, -2); headS.add(fill);
+      headC = new T.PerspectiveCamera(22, 1, 0.05, 20);
+      return true;
+    } catch (e) { console.warn('[HawaChars] head renderer', e); headR = null; return false; }
+  }
+
+  function headPicture(p) {
+    const B = bridge();
+    if (!B || !B.makeRigWith || !ensureHeadRenderer()) return '';
+    let rig = null;
+    try {
+      rig = B.makeRigWith(fullCfg(p));
+      try { B.rigNeutral(rig); } catch (_) {}
+      const J = n => { try { return B.findJoint(rig, n); } catch (_) { return null; } };
+      (p.acc || []).forEach(k => { try { HC_ACC(T, J, k); } catch (_) {} });
+      headS.add(rig.root);
+      rig.root.updateMatrixWorld(true);
+      const hj = J('head'), hp = new T.Vector3();
+      if (hj) hj.getWorldPosition(hp); else hp.set(0, 1.5, 0);
+      const dist = 1.8, yaw = 0.22;                       // الوش ناحية الكاميرا (+Z) مع لفة خفيفة للعمق
+      headC.position.set(hp.x + Math.sin(yaw) * dist, hp.y + 0.1, hp.z + Math.cos(yaw) * dist);
+      headC.lookAt(hp.x, hp.y - 0.02, hp.z);
+      headR.render(headS, headC);
+      return headR.domElement.toDataURL('image/png');
+    } catch (e) {
+      console.warn('[HawaChars] head', p.id, e); return '';
+    } finally {
+      if (rig) {
+        headS.remove(rig.root);
+        rig.root.traverse(o => {
+          if (o.geometry) o.geometry.dispose();
+          if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { try { m.dispose(); } catch (_) {} });
+        });
+      }
+    }
+  }
+
+  // بيملّى الصور واحدة واحدة (بفاصل صغير عشان الواجهة ما تتقفلش)، والمخزّن بيتعرض فوراً في المرات الجاية
+  async function fillHeads() {
+    if (headBusy) return;
+    headBusy = true;
+    try {
+      for (const p of PRESETS) {
+        if (!active) break;
+        if (!headCache.has(p.id)) {
+          headCache.set(p.id, headPicture(p));
+          await new Promise(r => setTimeout(r, 0));
+        }
+        const url = headCache.get(p.id);
+        document.querySelectorAll('#hcList .hc-card-ico[data-head="' + p.id + '"]').forEach(slot => {
+          slot.classList.remove('loading');
+          if (url) { if (!slot.querySelector('img')) slot.innerHTML = '<img alt="" src="' + url + '">'; }
+          else if (!slot.textContent) { slot.classList.add('fail'); slot.textContent = p.name.charAt(0); }
+        });
+      }
+    } finally { headBusy = false; }
   }
 
   function renderList() {
     const box = document.getElementById('hcList'); if (!box) return;
-    box.innerHTML = PRESETS.map(p => '<button type="button" class="hc-card' + (p.id === selId ? ' on' : '') + '" data-id="' + p.id + '">'
-      + '<span class="hc-card-ico"><canvas width="112" height="112" data-head="' + p.id + '"></canvas></span>'
-      + '<span class="hc-card-name">' + esc(p.name) + '</span><span class="hc-card-tag">' + esc(p.tag) + '</span></button>').join('');
-    box.querySelectorAll('canvas[data-head]').forEach(c => { const p = PRESETS.find(x => x.id === c.getAttribute('data-head')); if (p) paintHeadIcon(c, p); });
+    box.innerHTML = PRESETS.map(p => {
+      const url = headCache.get(p.id);
+      const ico = url ? ('<img alt="" src="' + url + '">') : '';
+      return '<button type="button" class="hc-card' + (p.id === selId ? ' on' : '') + '" data-id="' + p.id + '" title="' + esc(p.name) + '">'
+        + '<span class="hc-card-ico' + (url ? '' : ' loading') + '" data-head="' + p.id + '">' + ico + '</span>'
+        + '<span class="hc-card-name">' + esc(p.name) + '</span><span class="hc-card-tag">' + esc(p.tag) + '</span></button>';
+    }).join('');
     box.querySelectorAll('.hc-card').forEach(b => { b.onclick = () => setCharacter(b.dataset.id); });
+    fillHeads();
   }
 
   /* ===== توليد ملف البرمجة: شخصية المحرك بالتفصيل + التعديل ===== */

@@ -30232,12 +30232,17 @@ const MOB = {
     this.pinch = null;
     this.buildTouch = null;
     this.lookTouch = null;
+    // v2.89.81: «تحديد محيطي» و«حذف محيطي» (boxsel/boxdel): الكاميرا تفضل ثابتة تماماً على الموبايل —
+    // الصباع بيرسم المستطيل بس، من غير لف ولا زوم بالصوابع
+    const boxToolOn = () => (S.tool === 'boxsel' || S.tool === 'boxdel' || !!S.boxsel || !!S.boxdel);
     cv.addEventListener('touchstart', e => {
       if (!this.on || (S.mode !== 'build' && !S.playEdit)) return;
       if (document.body && document.body.classList.contains('mob-live')) return;
       if (e.targetTouches.length >= 2) {
         const a = e.targetTouches[0], b = e.targetTouches[1];
         const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+        // v2.89.81: في أدوات المستطيل مفيش زوم بالصوابع (الكاميرا ثابتة)
+        if (boxToolOn()) { e.preventDefault(); return; }
         this.pinch = { dist, d0: OB.dist };
         if (this.lookTouch) this.lookTouch.multi = true;
         this.buildTouch = null;
@@ -30299,6 +30304,8 @@ const MOB = {
           this.lookTouch.moved += Math.abs(dx) + Math.abs(dy);
           this.lookTouch.x = t.clientX;
           this.lookTouch.y = t.clientY;
+          // v2.89.81: أدوات المستطيل → السحب بيرسم المستطيل بس (الـ moved بيتحسب فوق عشان اللمسة متتحسبش كـ نقرة)
+          if (boxToolOn()) { e.preventDefault(); return; }
           // أثناء أداة الوضع: متنقلش الكاميرا على الحركة البسيطة عشان اللمسة تتحسب وضع مش لف
           const placingNow = (S.tool === 'place' || S.tool === 'respawn' || S.tool === 'online_spawn');
           if (placingNow) {

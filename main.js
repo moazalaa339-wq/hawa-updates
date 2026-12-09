@@ -2733,10 +2733,15 @@ function installDownloadHandler() {
         const dir = app.getPath('downloads');
         let name = String(item.getFilename() || 'download');
         name = name.replace(/[\\/:*?"<>|]/g, '_');
+        // v2.89.81: لو الملف zip والاسم ناقصه .zip نضيفه
+        if (/zip/i.test(item.getMimeType() || '') && !/\.zip$/i.test(name)) name = name + '.zip';
         item.setSaveDialogOptions({
           title: 'حفظ الملف',
           defaultPath: path.join(dir, name),
-          filters: [{ name: 'All', extensions: ['*'] }]
+          // v2.89.83: لو الملف zip، الفلتر الأول يكون ZIP عشان ويندوز ما يحفظش باسم بدون امتداد
+          filters: /\.zip$/i.test(name)
+            ? [{ name: 'ZIP', extensions: ['zip'] }, { name: 'All', extensions: ['*'] }]
+            : [{ name: 'All', extensions: ['*'] }]
         });
         item.once('done', (_e, state) => {
           console.log('[HawaDownload]', state, item.getFilename());

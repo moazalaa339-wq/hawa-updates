@@ -68,19 +68,32 @@ body.hc-on #gz { visibility: hidden !important; pointer-events: none !important;
 }
 #charsRoot .hc-list {
   flex: 1 1 auto; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch;
-  display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; padding: 4px 12px 12px;
+  display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px 9px; padding: 6px 12px 14px;
 }
 #charsRoot .hc-card {
-  appearance: none; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px 8px;
+  appearance: none; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 10px 6px 9px;
   border-radius: var(--r-md); border: 1px solid var(--line-2); background: var(--ink-3); color: var(--cream);
   cursor: pointer; font-family: inherit; transition: border-color .15s, background .15s, transform .15s;
 }
 #charsRoot .hc-card:active { transform: scale(.97); }
 #charsRoot .hc-card.on { border-color: var(--gold); background: linear-gradient(180deg, rgba(255,190,61,.2), rgba(255,190,61,.05)); box-shadow: inset 0 0 0 1px rgba(255,190,61,.35); }
-#charsRoot .hc-card-ico { display: block; width: 50px; height: 50px; flex: 0 0 auto; border-radius: 50%; overflow: hidden; border: 2px solid rgba(255,190,61,.4); background: #120e1d; }
-#charsRoot .hc-card-ico canvas { display: block; width: 100%; height: 100%; }
-#charsRoot .hc-card-name { max-width: 100%; font-size: 11.5px; font-weight: 800; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#charsRoot .hc-card-tag { font-size: 10px; color: var(--mute); white-space: nowrap; }
+/* الراس الحقيقي (صورة 3D) — دايرة ثابتة المقاس بخلفية متدرجة */
+#charsRoot .hc-card-ico {
+  display: block; width: 68px; height: 68px; flex: 0 0 auto; border-radius: 50%; overflow: hidden; position: relative;
+  border: 2px solid rgba(255,190,61,.45); background: radial-gradient(circle at 50% 35%, #3a3048 0%, #16121f 75%);
+  box-shadow: 0 4px 12px rgba(0,0,0,.35);
+}
+#charsRoot .hc-card.on .hc-card-ico { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(255,190,61,.25), 0 4px 12px rgba(0,0,0,.35); }
+#charsRoot .hc-card-ico img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+#charsRoot .hc-card-ico.loading { border-color: rgba(255,190,61,.2); animation: hcHeadPulse 1.1s ease-in-out infinite alternate; }
+#charsRoot .hc-card-ico.fail { display: flex; align-items: center; justify-content: center; font: 900 20px Cairo, Tahoma, sans-serif; color: var(--gold-2); }
+@keyframes hcHeadPulse { from { opacity: .45; } to { opacity: .95; } }
+#charsRoot .hc-card-name {
+  max-width: 100%; font-size: 12px; font-weight: 800; line-height: 1.3; text-align: center; color: var(--cream);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.6em;
+  overflow-wrap: anywhere;
+}
+#charsRoot .hc-card-tag { font-size: 10px; color: var(--mute); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
 #charsRoot .hc-foot {
   flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 10px 12px;
@@ -331,7 +344,9 @@ body.hcs-on #hcsRoot { display: flex; }
   #charsRoot .hc-stage-wrap { min-height: 0; }
   #charsRoot .hc-side { flex: 0 0 min(380px, 42vw); max-height: none; border-top: 0; border-inline-start: 1px solid var(--line); }
   #charsRoot .hc-list { grid-template-columns: repeat(3, minmax(0,1fr)); }
-  #charsRoot .hc-card-ico { width: 60px; height: 60px; }
+  #charsRoot .hc-list { gap: 12px 12px; padding: 8px 14px 16px; }
+  #charsRoot .hc-card-ico { width: 80px; height: 80px; }
+  #charsRoot .hc-card-name { font-size: 12.5px; }
   #hcsRoot .hcs-body { flex-direction: row; }
   #hcsRoot .hcs-stage { min-height: 0; }
   #hcsRoot .hcs-params { height: auto; flex: 0 0 min(360px, 40vw); border-top: 0; border-inline-start: 1px solid var(--line); }
@@ -353,7 +368,10 @@ body.hcs-on #hcsRoot { display: flex; }
   #hcsRoot .hcs-dk span { font-size: 11.5px; }
 }
 @media (max-width: 380px) {
-  #charsRoot .hc-list { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  #charsRoot .hc-list { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px 7px; padding: 6px 10px 12px; }
+  #charsRoot .hc-card { padding: 8px 4px 8px; }
+  #charsRoot .hc-card-ico { width: 60px; height: 60px; }
+  #charsRoot .hc-card-name { font-size: 11.5px; }
 }
 @media (prefers-reduced-motion: reduce) {
   #hcsRoot #hcCv, #hcsRoot .hcs-chk span, #hcsRoot .hcs-chk span::after, #hcsRoot .hc-card { transition: none !important; }
