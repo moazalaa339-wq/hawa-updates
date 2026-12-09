@@ -102,6 +102,15 @@ jobs:
           npm install --no-save --no-fund --no-audit rcedit@4.0.1
           node apply-icon.js release/win-unpacked/HawaEngine.exe favicon.ico
 
+      - name: Write app-update.yml (مصدر التحديث التلقائي)
+        shell: bash
+        run: |
+          set -e
+          # --dir بيتخطى كتابة resources/app-update.yml، وبدونه التحديث من جوه المحرك بيفشل بـ ENOENT
+          mkdir -p release/win-unpacked/resources
+          printf 'provider: github\nowner: %s\nrepo: %s\nreleaseType: release\n' "${GITHUB_REPOSITORY%%/*}" "${GITHUB_REPOSITORY#*/}" > release/win-unpacked/resources/app-update.yml
+          cat release/win-unpacked/resources/app-update.yml
+
       - name: Build and publish installer
         shell: bash
         env:
