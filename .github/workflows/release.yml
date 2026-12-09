@@ -86,6 +86,7 @@ jobs:
         run: node verify-build.js
 
       - name: Build and publish installer
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         # على windows-latest: أول محاولة كاملة؛ لو فشل winCodeSign نعيد بدون تعديل exe ثم نطبّق الأيقونة بـ rcedit
