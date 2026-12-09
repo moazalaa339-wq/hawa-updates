@@ -180,7 +180,7 @@ public class MainActivity extends BridgeActivity {
                         String res;
                         if (Build.VERSION.SDK_INT >= 29) {
                             ContentValues values = new ContentValues();
-                            values.put(MediaStore.Downloads.DISPLAY_NAME, safe);
+                            values.put(MediaStore.Downloads.DISPLAY_NAME, (mt.equals("application/zip") && !safe.toLowerCase().endsWith(".zip")) ? safe + ".zip" : safe);
                             values.put(MediaStore.Downloads.MIME_TYPE, mt);
                             values.put(MediaStore.Downloads.IS_PENDING, 1);
                             Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);

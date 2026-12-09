@@ -17321,6 +17321,7 @@ async function downloadProjectZip() {
 
     ui.step('dl', 'حفظ الملف على الجهاز', 'run'); await cvTick();
     ui.fname = (pname.replace(/[^\w؀-ۿ\-]+/g, '_') || 'hawa-project') + '.zip';
+    if (!/\.zip$/i.test(ui.fname)) ui.fname += '.zip';
     ui.url = URL.createObjectURL(blob);
     let exportInfo = null;
     try {

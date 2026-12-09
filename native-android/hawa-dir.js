@@ -564,6 +564,8 @@
   async function exportBlob(blob, fileName, mime) {
     fileName = fileName || 'hawa-export.bin';
     mime = mime || blob.type || 'application/octet-stream';
+    // v2.89.80: المشروع دايمًا بيتحفظ كـ .zip (الامتداد كان بيضيع على بعض الأجهزة)
+    if (/zip/i.test(mime || '') && !/\.zip$/i.test(fileName)) fileName = fileName.replace(/\.[^.\\/]{1,8}$/, '') + '.zip';
     var plugin = getHawaDir();
     // v2.89.55: لو «إلغاء» رجع فورًا (<700ms) يبقى النافذة ما اتفتحتش فعلًا — نكمل بالبدائل بدل ما نعتبره إلغاء من المستخدم
     var t0 = Date.now(), fastCancel = false, isAnd = isAndroidApp();
