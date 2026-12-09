@@ -6189,6 +6189,12 @@ function dataUrlToU8(dataUrl) {
   return arr;
 }
 const cvSafeName = s => String(s || '').replace(/[^\w\u0600-\u06FF.\-]+/g, '_');
+/* v2.89.79: data: → Blob من غير ما نفك الملف بايت بايت (فيديو/صوت كبير) — لو fetch مش متاح نرجع للفك القديم */
+async function cvDataUrlToBlob(dataUrl) {
+  const s = String(dataUrl || '');
+  try { const r = await fetch(s); if (r && r.ok) { const b = await r.blob(); if (b && (b.size > 0 || s.length < 64)) return b; } } catch (_) {}
+  return new Blob([dataUrlToU8(s)]);
+}
 
 function auditGameData(data) {
   const errors = [], warnings = [];
@@ -6618,7 +6624,9 @@ async function convertToGameImpl() {
     data.progressUid = hawaNewProgressUid(); // v263: نسخة جديدة لكل تحويل
     if (data.meta) data.meta.playNet = mode;
     const mediaMap = Object.assign({}, S.media || {}, data.media || {});
-    data.media = JSON.parse(JSON.stringify(mediaMap));
+    /* v79: نسخة سطحية (النص الكبير بتاع data: بيتشارك مش بيتنسخ) — الفيديو الكبير كان بيتنسخ 3-4 مرات في الذاكرة */
+    data.media = {};
+    for (const _id of Object.keys(mediaMap)) { const _m = mediaMap[_id]; if (_m) data.media[_id] = Object.assign({}, _m); }
     data.mediaOrder = Array.isArray(S.mediaOrder) ? S.mediaOrder.slice() : Object.keys(mediaMap);
     data.mediaFolders = JSON.parse(JSON.stringify(S.mediaFolders || {}));
     data.scriptFolders = JSON.parse(JSON.stringify(S.scriptFolders || {}));
@@ -6630,6 +6638,14 @@ async function convertToGameImpl() {
     ui.step('pack', 'تجميع بيانات المشروع — ' + data.scripts.length + ' سكربت · ' + data.sdefs.length + ' كائن برمجي · ' + (data.meta.mediaCount || 0) + ' ملف' + (mode === 'online' ? (' · ' + roomPlayersLabel()) : ''), 'ok');
     ui.pct(8);
     if (!alive()) return;
+    /* v79: ميديا ضخمة جدًا (> ~280MB): الحزمة بتشيل نسختين-تلاتة من الميديا ولازم ذاكرة كبيرة — نحذّر قبل ما الصفحة تقع */
+    try {
+      let _tot = 0; for (const _id of Object.keys(data.media || {})) { const _d = data.media[_id] && data.media[_id].data; if (typeof _d === 'string') _tot += _d.length; }
+      if (_tot > 380e6) {
+        const _ok = await uiConfirm('حجم الوسائط كبير جدًا (' + Math.round(_tot * 0.75 / 1048576) + ' MB).\nالتحويل محتاج ذاكرة كبيرة (حوالي ٣ أضعاف الحجم) وممكن الصفحة تقع على جهاز ضعيف.\nيفضّل تضغط الفيديوهات الأول. تكمّل؟');
+        if (!_ok) { ui.close(); return; }
+      }
+    } catch (_) {}
 
     
     ui.step('audit', 'فحص الكائنات والسكربتات والوسائط', 'run'); await cvTick();
@@ -6726,9 +6742,9 @@ async function convertToGameImpl() {
     for (const id of mids) {
       const m = mediaMap[id];
       try {
-        const arr = dataUrlToU8(m.data);
+        const arr = await cvDataUrlToBlob(m.data);
         const path = 'assets/' + id + '_' + cvSafeName(m.name || id);
-        addF(path, arr); assetMap[id] = {path, size: arr.length};
+        addF(path, arr); assetMap[id] = {path, size: arr.size};
       } catch (err) { ui.step('inj', 'فشل حقن ملف «' + (m.name || id) + '»: ' + err.message, 'err'); throw err; }
       mi++; ui.pct(40 + 20 * mi / Math.max(1, mids.length));
       if (mi % 3 === 0) await cvTick();
@@ -6747,7 +6763,7 @@ async function convertToGameImpl() {
             const mimeM = /^data:([^;,]+)/.exec(v);
             const ext = cvExtFromMime(mimeM ? mimeM[1] : '');
             const fn = 'assets/inline_' + o.id + '_' + cvSafeName(kk) + ext;
-            addF(fn, dataUrlToU8(v));
+            addF(fn, await cvDataUrlToBlob(v));
             // v275: القيمة تفضل data: جوه game.json (الاستيراد مش هيوصل لـ assets/)
             inl++;
           } catch (_) {}
@@ -6758,8 +6774,30 @@ async function convertToGameImpl() {
 
     
     data.player = playerBaseSnap() || JSON.parse(JSON.stringify(PLAYER_DEF));
-    const jsonStr = JSON.stringify(data);
-    addF('game.json', jsonStr);
+    /* v79: game.json بيتبني كـ Blob من أجزاء — بيانات الميديا (data:) بتتحط كأجزاء منفصلة بدل ما نبني نص واحد ضخم
+       (النص الواحد فوق ~500MB كان بيرمي خطأ والتحويل بيفشل مع الفيديوهات الكبيرة) */
+    const _tok = [];
+    const _tokenize = (holder, key) => { const v = holder[key]; if (typeof v === 'string' && v.length > 65536 && v.slice(0, 5) === 'data:') { _tok.push(v); holder[key] = '@@HAWA_MD_' + (_tok.length - 1) + '@@'; } };
+    for (const _id of Object.keys(data.media)) if (data.media[_id]) _tokenize(data.media[_id], 'data');
+    for (const _o of data.objs) if (_o && _o.p) for (const _k of Object.keys(_o.p)) _tokenize(_o.p, _k);
+    const leanStr = JSON.stringify(data);
+    const _jparts = [];
+    { const re = /"@@HAWA_MD_(\d+)@@"/g; let last = 0, mm;
+      while ((mm = re.exec(leanStr))) {
+        _jparts.push(leanStr.slice(last, mm.index));
+        const dv = _tok[+mm[1]];
+        _jparts.push('"', /["\\\x00-\x1f\u2028\u2029]/.test(dv) ? JSON.stringify(dv).slice(1, -1) : dv, '"');
+        last = mm.index + mm[0].length;
+      }
+      _jparts.push(leanStr.slice(last)); }
+    const gameJsonBlob = new Blob(_jparts, { type: 'application/json' });
+    const gameDataBlob = new Blob(['window.HAWA_EMBEDDED_GAME = '].concat(_jparts, [';\n']), { type: 'text/javascript' });
+    const bigGame = gameJsonBlob.size > 48 * 1024 * 1024;
+    // رجّع قيم data: مكانها (الباقي من الكود بيقرأ data.media)
+    { const _re2 = /^@@HAWA_MD_(\d+)@@$/;
+      for (const _id of Object.keys(data.media)) { const _m = data.media[_id]; if (_m && typeof _m.data === 'string') { const q = _re2.exec(_m.data); if (q) _m.data = _tok[+q[1]]; } }
+      for (const _o of data.objs) if (_o && _o.p) for (const _k of Object.keys(_o.p)) { const q = typeof _o.p[_k] === 'string' && _re2.exec(_o.p[_k]); if (q) _o.p[_k] = _tok[+q[1]]; } }
+    addF('game.json', gameJsonBlob);
     try {
       const invG = ['Hawa Game Inventory — ' + data.name,
         'objs=' + (data.objs||[]).length,
@@ -6775,7 +6813,7 @@ async function convertToGameImpl() {
       addF('INVENTORY.txt', invG);
     } catch (_) {}
 
-    addF('game-data.js', 'window.HAWA_EMBEDDED_GAME = ' + jsonStr + ';\n');
+    addF('game-data.js', gameDataBlob);
     addF('player_config.json', JSON.stringify(data.player, null, 2));
     const manifest = {
       name: data.name, exportedAt: data.exportedAt, playNet: mode,
@@ -6826,32 +6864,41 @@ async function convertToGameImpl() {
     const vz = await JSZip.loadAsync(blob);
     const bad = [];
     for (const p of included) if (!vz.file(p)) bad.push('ناقص: ' + p);
-    const gj = JSON.parse(await vz.file('game.json').async('string'));
-    const gd = await vz.file('game-data.js').async('string');
-    const gdj = JSON.parse(gd.slice(gd.indexOf('=') + 1).trim().replace(/;$/, ''));
-    for (const [lbl, g] of [['game.json', gj], ['game-data.js', gdj]]) {
-      if ((g.objs || []).length !== data.objs.length) bad.push(lbl + ': عدد الكائنات مختلف');
-      if ((g.scripts || []).length !== data.scripts.length) bad.push(lbl + ': عدد السكربتات مختلف');
-      if ((g.sdefs || []).length !== data.sdefs.length) bad.push(lbl + ': عدد الكائنات البرمجية مختلف');
-      if (Object.keys(g.media || {}).length !== Object.keys(data.media || {}).length) bad.push(lbl + ': عدد الوسائط مختلف');
-      if ((g.groups || []).length !== (data.groups || []).length) bad.push(lbl + ': عدد المجموعات مختلف');
-      if (Object.keys(g.mediaFolders || {}).length !== Object.keys(data.mediaFolders || {}).length) bad.push(lbl + ': مجلدات ملفاتي مختلفة');
-      if ((g.mediaOrder || []).length !== (data.mediaOrder || []).length) bad.push(lbl + ': ترتيب ملفاتي مختلف');
-      if (!!g.progressEnabled !== !!data.progressEnabled) bad.push(lbl + ': تفعيل التقدم مختلف');
-      if ((g.progressScripts || []).length !== (data.progressScripts || []).length) bad.push(lbl + ': ملفات التقدم مختلفة');
-      if (!g.player) bad.push(lbl + ': بيانات الشخصية ناقصة');
-      if (g.playNet !== mode) bad.push(lbl + ': وضع اللعب مختلف');
-      if (g.nid != null && data.nid != null && +g.nid !== +data.nid) bad.push(lbl + ': nid مختلف');
+    if (!bigGame) {
+      const gj = JSON.parse(await vz.file('game.json').async('string'));
+      const gd = await vz.file('game-data.js').async('string');
+      const gdj = JSON.parse(gd.slice(gd.indexOf('=') + 1).trim().replace(/;$/, ''));
+      for (const [lbl, g] of [['game.json', gj], ['game-data.js', gdj]]) {
+        if ((g.objs || []).length !== data.objs.length) bad.push(lbl + ': عدد الكائنات مختلف');
+        if ((g.scripts || []).length !== data.scripts.length) bad.push(lbl + ': عدد السكربتات مختلف');
+        if ((g.sdefs || []).length !== data.sdefs.length) bad.push(lbl + ': عدد الكائنات البرمجية مختلف');
+        if (Object.keys(g.media || {}).length !== Object.keys(data.media || {}).length) bad.push(lbl + ': عدد الوسائط مختلف');
+        if ((g.groups || []).length !== (data.groups || []).length) bad.push(lbl + ': عدد المجموعات مختلف');
+        if (Object.keys(g.mediaFolders || {}).length !== Object.keys(data.mediaFolders || {}).length) bad.push(lbl + ': مجلدات ملفاتي مختلفة');
+        if ((g.mediaOrder || []).length !== (data.mediaOrder || []).length) bad.push(lbl + ': ترتيب ملفاتي مختلف');
+        if (!!g.progressEnabled !== !!data.progressEnabled) bad.push(lbl + ': تفعيل التقدم مختلف');
+        if ((g.progressScripts || []).length !== (data.progressScripts || []).length) bad.push(lbl + ': ملفات التقدم مختلفة');
+        if (!g.player) bad.push(lbl + ': بيانات الشخصية ناقصة');
+        if (g.playNet !== mode) bad.push(lbl + ': وضع اللعب مختلف');
+        if (g.nid != null && data.nid != null && +g.nid !== +data.nid) bad.push(lbl + ': nid مختلف');
+      }
+    } else {
+      // لعبة كبيرة (فيديو/صوت تقيل): بنتحقق بالأحجام بدل ما نفك JSON بالمئات الميجا في الذاكرة
+      const gjB = await vz.file('game.json').async('blob');
+      if (gjB.size !== gameJsonBlob.size) bad.push('game.json حجمه مختلف');
+      const gdB = await vz.file('game-data.js').async('blob');
+      if (gdB.size !== gameDataBlob.size) bad.push('game-data.js حجمه مختلف');
+      try { const g = JSON.parse(leanStr); if ((g.objs || []).length !== data.objs.length) bad.push('عدد الكائنات مختلف'); } catch (e) { bad.push('game.json مش JSON صالح'); }
     }
     for (const id of Object.keys(assetMap)) {
       const f = vz.file(assetMap[id].path);
       if (!f) { bad.push('وسيط ناقص: ' + id); continue; }
-      const u = await f.async('uint8array');
-      if (u.length !== assetMap[id].size) bad.push('وسيط تالف: ' + id);
+      const u = await f.async('blob');
+      if (u.size !== assetMap[id].size) bad.push('وسيط تالف: ' + id);
     }
     for (const [n, sz] of Object.entries(sizes)) {
       const f = vz.file(n); if (!f) continue;
-      const u = await f.async('uint8array'); if (u.length !== sz) bad.push('ملف تشغيل تالف: ' + n);
+      const u = await f.async('blob'); if (u.size !== sz) bad.push('ملف تشغيل تالف: ' + n);
     }
     if (bad.length) {
       ui.step('ver', 'التحقق فشل (' + bad.length + ')', 'err');
@@ -15309,6 +15356,110 @@ if (_sUp) _sUp.onclick = () => { const fl = $('#fl'); if (fl) { fl.dataset.m = '
   }
 })();
 
+/* v2.89.79: مجلد في الذاكرة (نفس واجهة FileSystemDirectoryHandle) — بنبني فيه نسخة مطابقة لمجلد المشروع
+   وبعدين نضغطها ZIP، أو بنقرا فيه محتوى ZIP كأنه مجلد (من غير ما نفك كل الملفات مرة واحدة) */
+function makeMemDir(name) {
+  const kids = new Map();   // الاسم → { kind:'file', blob|loader } أو { kind:'directory', dir }
+  const mkFile = (nm, ent) => ({
+    kind: 'file', name: nm,
+    async getFile() {
+      if (!ent.blob && ent.loader) { ent.blob = await ent.loader(); ent.loader = null; }
+      const b = ent.blob || new Blob([]);
+      try { return new File([b], nm, { type: b.type || '' }); } catch (_) { return b; }
+    },
+    async createWritable() {
+      const chunks = [];
+      return {
+        async write(c) { chunks.push((c && c.type === 'write' && 'data' in c) ? c.data : c); },
+        async close() { ent.blob = new Blob(chunks); ent.loader = null; },
+        async abort() {}
+      };
+    }
+  });
+  const nf = n => { const e = new Error('not found: ' + n); e.name = 'NotFoundError'; return e; };
+  const self = {
+    kind: 'directory', name: name || 'project', _mem: true, _kids: kids,
+    async getDirectoryHandle(nm, opts) {
+      const k = kids.get(nm);
+      if (k && k.kind === 'directory') return k.dir;
+      if (k) { const e = new Error('type mismatch: ' + nm); e.name = 'TypeMismatchError'; throw e; }
+      if (opts && opts.create) { const d = makeMemDir(nm); kids.set(nm, { kind: 'directory', dir: d }); return d; }
+      throw nf(nm);
+    },
+    async getFileHandle(nm, opts) {
+      let k = kids.get(nm);
+      if (k && k.kind === 'directory') { const e = new Error('type mismatch: ' + nm); e.name = 'TypeMismatchError'; throw e; }
+      if (!k) {
+        if (!(opts && opts.create)) throw nf(nm);
+        k = { kind: 'file', blob: new Blob([]) }; kids.set(nm, k);
+      }
+      return mkFile(nm, k);
+    },
+    async removeEntry(nm) { if (!kids.delete(nm)) throw nf(nm); },
+    async *entries() {
+      for (const [nm, k] of Array.from(kids.entries())) yield [nm, k.kind === 'directory' ? k.dir : mkFile(nm, k)];
+    },
+    /* إضافة ملف بمسار كامل (a/b/c.txt) — blob أو دالة تجيب الـ blob وقت الحاجة */
+    _put(path, blobOrLoader) {
+      const parts = String(path).split('/').filter(Boolean);
+      if (!parts.length) return;
+      let d = self;
+      for (let i = 0; i < parts.length - 1; i++) {
+        let k = d._kids.get(parts[i]);
+        if (!k || k.kind !== 'directory') { k = { kind: 'directory', dir: makeMemDir(parts[i]) }; d._kids.set(parts[i], k); }
+        d = k.dir;
+      }
+      const leaf = parts[parts.length - 1];
+      d._kids.set(leaf, typeof blobOrLoader === 'function' ? { kind: 'file', loader: blobOrLoader } : { kind: 'file', blob: blobOrLoader });
+    },
+    _has(path) {
+      const parts = String(path).split('/').filter(Boolean);
+      let d = self;
+      for (let i = 0; i < parts.length; i++) {
+        const k = d._kids.get(parts[i]);
+        if (!k) return false;
+        if (i === parts.length - 1) return true;
+        if (k.kind !== 'directory') return false;
+        d = k.dir;
+      }
+      return false;
+    }
+  };
+  return self;
+}
+/** كل ملفات مجلد (أي نوع handle) بمسارها الكامل — لأي عمق، وبأي أسماء (يشمل أي مجلد جديد يتضاف في المستقبل) */
+async function walkDirFiles(dir, out, prefix, skip) {
+  out = out || []; if (!out.dirs) out.dirs = [];
+  prefix = prefix || '';
+  for await (const [nm, ent] of dir.entries()) {
+    if (!ent) continue;
+    const path = prefix + nm;
+    if (skip && skip(path, ent)) continue;
+    if (ent.kind === 'directory') { out.dirs.push(path); await walkDirFiles(ent, out, path + '/', skip); }
+    else out.push({ path, handle: ent });
+  }
+  return out;
+}
+/** ZIP → مجلد في الذاكرة (قراءة كسولة). prefix = المجلد اللي جواه hawa-project.json لو الـ ZIP متغلّف بمجلد */
+function zipToMemDir(zip, prefix) {
+  const root = makeMemDir('project');
+  prefix = prefix || '';
+  for (const n of Object.keys(zip.files)) {
+    const f = zip.files[n];
+    if (!f) continue;
+    if (prefix && n.indexOf(prefix) !== 0) continue;
+    if (f.dir) {   // مجلد (حتى الفاضي) — نحافظ عليه
+      const dn = n.slice(prefix.length).replace(/\/+$/, '');
+      if (dn && !/(^|\/)__MACOSX(\/|$)/.test(dn)) { let cur = root; for (const pn of dn.split('/')) { const k = cur._kids.get(pn); if (k && k.kind === 'directory') cur = k.dir; else { const d = makeMemDir(pn); cur._kids.set(pn, { kind: 'directory', dir: d }); cur = d; } } }
+      continue;
+    }
+    const rel = n.slice(prefix.length);
+    if (!rel || /(^|\/)__MACOSX\//.test(rel) || /(^|\/)\.DS_Store$/.test(rel)) continue;
+    root._put(rel, () => f.async('blob'));
+  }
+  return root;
+}
+
 function makeServerDir(base, label) {
   const enc = encodeURIComponent;
   const join = n => (base ? base + '/' : '') + n;
@@ -15647,6 +15798,13 @@ const StoreFS = {
     for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     return arr;
   },
+  /* data: → Blob بدون ما نفك الملف كله في الذاكرة بايت بايت (يمشي مع الفيديوهات الكبيرة) */
+  async _dataUrlToBlob(dataUrl) {
+    try { const r = await fetch(dataUrl); if (r && r.ok) return await r.blob(); } catch (_) {}
+    const s = String(dataUrl || ''), comma = s.indexOf(',');
+    const mm = /^data:([^;,]*)/.exec(s);
+    return new Blob([this._dataUrlToBytes(s)], { type: (mm && mm[1]) || '' });
+  },
   _bytesToDataUrl(bytes, mime) {
     let bin = '';
     const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -15679,7 +15837,8 @@ const StoreFS = {
   /* كل حفظ كان بيعيد كتابة كل الملفات (سكربتات/تعريفات/README) حتى لو ما اتغيّرتش — دلوقتي بيتخطى غير المتغيّر */
   async _writeFile(dirHandle, name, content) {
     const key = ((dirHandle && dirHandle.name) || '') + '/' + name;
-    const fp = this._fp(content);
+    const noCache = !!(dirHandle && dirHandle._mem) || !!this._noCache;   // v79: مجلد الذاكرة (تصدير) → اكتب كل حاجة دايمًا
+    const fp = noCache ? null : this._fp(content);
     if (this._wcH !== this.handle) { this._wc = new Map(); this._wcH = this.handle; }
     if (fp && this._wc.get(key) === fp) return;
     const fh = await dirHandle.getFileHandle(name, { create: true });
@@ -15723,9 +15882,10 @@ const StoreFS = {
     }
     return out;
   },
-  async writeFolder(data) {
-    if (!this.handle) return false;
-    const root = this.handle;
+  async writeFolder(data, rootOverride) {
+    const root = rootOverride || this.handle;
+    if (!root) return false;
+    const fresh = !!(rootOverride && rootOverride._mem);   // v79: كتابة نسخة كاملة جديدة (للتصدير) — من غير تخطي ولا حذف
     const mediaDir = await this._ensureDir(root, 'media');
     // المجلدات: programing (البرمجة) · programedobj (الكائنات المبرمجة) · progress (التقدم) · vbc (الـ VR)
     const scriptsDir = await this._ensureDir(root, 'programing');
@@ -15742,8 +15902,10 @@ const StoreFS = {
         if (m.data && String(m.data).startsWith('data:')) {
           if (!this._mediaFp) this._mediaFp = new Map();
           const fp = String(m.size || 0) + ':' + String(m.data.length) + ':' + fname;
-          if (this._mediaFp.get(id) === fp) { /* نفس الملف — تخطي */ }
-          else {
+          if (!fresh && this._mediaFp.get(id) === fp) { /* نفس الملف — تخطي */ }
+          else if (fresh) {
+            await this._writeFile(mediaDir, fname, await this._dataUrlToBlob(m.data));
+          } else {
             const bytes = this._dataUrlToBytes(m.data);
             await this._writeFile(mediaDir, fname, bytes);
             this._mediaFp.set(id, fp);
@@ -15753,6 +15915,7 @@ const StoreFS = {
     }
     // احذف من الديسك أي ميديا اتشالت من المشروع (تزامن حذف)
     try {
+      if (fresh) throw { skipPrune: 1 };
       const _pk = Object.keys(mediaIndex).sort().join('|');
       if (this._prunedSig === _pk && this._prunedH === this.handle) throw { skipPrune: 1 };
       this._prunedSig = _pk; this._prunedH = this.handle;
@@ -15778,7 +15941,7 @@ const StoreFS = {
           const mid = 'inline_' + o.id + '_' + k;
           const fname = mid + '.bin';
           try {
-            await this._writeFile(mediaDir, fname, this._dataUrlToBytes(v));
+            await this._writeFile(mediaDir, fname, fresh ? await this._dataUrlToBlob(v) : this._dataUrlToBytes(v));
             mediaIndex[mid] = { name: fname, mime: 'application/octet-stream', file: 'media/' + fname };
             o.p[k] = 'media:' + mid;
           } catch (_) {}
@@ -15903,9 +16066,9 @@ const StoreFS = {
     );
     return true;
   },
-  async readFolder() {
-    if (!this.handle) return null;
-    const root = this.handle;
+  async readFolder(rootOverride) {
+    const root = rootOverride || this.handle;
+    if (!root) return null;
     let lean;
     try {
       lean = JSON.parse(await this._readFileText(root, 'hawa-project.json'));
@@ -17051,99 +17214,113 @@ function packProjectSnapshot(name, opts) {
     savedAt: Date.now()
   };
 }
+/* v2.89.79: ملفات متضغطة أصلاً (فيديو/صوت/صور) بتتخزّن في الـ ZIP من غير ضغط تاني — أسرع وبنفس الحجم */
+const HAWA_ZIP_STORE_RE = /\.(mp4|webm|mov|m4v|mkv|mp3|ogg|m4a|aac|png|jpe?g|gif|webp|zip|glb|woff2?|bin)$/i;
+/* مجلدات مش من المشروع (مجلد تصدير التطبيق / ملفات النظام) — مش بتدخل الـ ZIP */
+const HAWA_ZIP_SKIP_TOP = /^(Exports|node_modules|\.git|\.Trash|System Volume Information)$/i;
+
+/** يبني نسخة «مجلد المشروع» كاملة في الذاكرة: نفس بنية المجلد على الجهاز بالظبط.
+ *  1) الحالة الحية بتتكتب بنفس كود الحفظ (hawa-project.json + media + programing + programedobj + progress + vbc + hawa video projects)
+ *  2) أي ملف/مجلد تاني موجود في مجلد المشروع الحقيقي (characters creator وأي حاجة هتتزود مستقبلاً) بيتضم تلقائي. */
+async function buildProjectFolderTree(name, step) {
+  step = step || (() => {});
+  try { await MediaBlobDB.hydrateAll(); } catch (_) {}
+  const bound = !!(StoreFS && StoreFS.isFolderLike && StoreFS.isFolderLike());
+  if (bound) { try { await StoreFS.saveAll(); } catch (e) { console.warn('flush before export', e); } }
+  const data = StoreFS.snapshot();
+  data.name = name;
+  const root = makeMemDir('project');
+  step('write');
+  await StoreFS.writeFolder(data, root);
+  let fromDisk = 0, chars = 0;
+  if (bound && StoreFS.handle) {
+    step('disk');
+    try {
+      const files = await walkDirFiles(StoreFS.handle, [], '', (path) => {
+        const top = path.split('/')[0];
+        return HAWA_ZIP_SKIP_TOP.test(top) && path.indexOf('/') < 0 || /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(path) || /\.(tmp|crswap)$/i.test(path);
+      });
+      for (const f of files) {
+        if (root._has(f.path)) continue;
+        root._put(f.path, async () => await f.handle.getFile());
+        fromDisk++;
+      }
+      for (const d of (files.dirs || [])) {
+        const parts = d.split('/'); let cur = root;
+        for (const pn of parts) cur = await cur.getDirectoryHandle(pn, { create: true });
+      }
+    } catch (e) { console.warn('overlay project folder', e); }
+  } else {
+    // مفيش مجلد مربوط: الشخصيات محفوظة في المتصفح — نكتبها بنفس شكل مجلد «characters creator»
+    try {
+      if (window.HawaCharStudio && HawaCharStudio.Store && HawaCharStudio.Store.list) {
+        const list = await HawaCharStudio.Store.list();
+        if (list && list.length) {
+          const top = await root.getDirectoryHandle('characters creator', { create: true });
+          const used = new Set();
+          for (const ch of list) {
+            let fn = String(ch.folder || ch.name || 'شخصية').replace(/[\\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 80) || 'شخصية';
+            const base = fn; let n = 2; while (used.has(fn.toLowerCase())) fn = base + ' (' + (n++) + ')';
+            used.add(fn.toLowerCase());
+            const d = await top.getDirectoryHandle(fn, { create: true });
+            await StoreFS._writeFile(d, 'character.js', ch.code || '');
+            await StoreFS._writeFile(d, 'character.json', JSON.stringify({ format: 'hawa-character-v1', id: ch.id, name: ch.name, values: ch.values || {}, updated: ch.updated || 0 }, null, 2));
+            chars++;
+          }
+        }
+      }
+    } catch (e) { console.warn('chars export', e); }
+  }
+  return { root, data, fromDisk, chars };
+}
+
+/** مجلد (أي handle) → Blob ZIP بنفس المسارات والمجلدات (حتى الفاضية) */
+async function zipDirToBlob(root, onProg) {
+  const zip = new JSZip();
+  const files = await walkDirFiles(root);
+  for (const d of (files.dirs || [])) zip.folder(d);
+  let total = 0;
+  for (const f of files) {
+    const file = await f.handle.getFile();
+    total += file.size || 0;
+    zip.file(f.path, file, { compression: HAWA_ZIP_STORE_RE.test(f.path) ? 'STORE' : 'DEFLATE', createFolders: true });
+  }
+  const blob = await zip.generateAsync(
+    { type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } },
+    meta => { try { onProg && onProg(meta.percent || 0); } catch (_) {} }
+  );
+  return { blob, count: files.length, dirs: (files.dirs || []).length, total };
+}
+
 async function downloadProjectZip() {
   if (typeof JSZip === 'undefined') { await uiAlert('JSZip غير محمّل'); return; }
   if (ConvUI.el) return;
   const name = await uiPrompt('اسم المشروع؟', (S && S._projName) || 'مشروعي');
   if (!name || !name.trim()) return;
-  const ui = ConvUI.open('جاري تحميل مشروع «' + name.trim() + '»…');
+  const pname = name.trim();
+  const ui = ConvUI.open('جاري تحميل مشروع «' + pname + '»…');
   const cvTick = () => new Promise(r => setTimeout(r, 16));
   try {
-    ui.step('pack', 'تجميع بيانات المشروع', 'run'); ui.pct(8); await cvTick();
-    // leanMedia: الميديا في JSON = ميتاداتا فقط (اسم/مجلد/ترتيب) — البيانات الثنائية في مجلد media/
     try { const v0 = verifyProjectIntegrity(); if (!v0.ok) console.warn('project integrity', v0.issues); } catch (_) {}
-    // تأكد إن بيانات ملفاتي موجودة قبل التصدير
-    try { await MediaBlobDB.hydrateAll(); } catch (_) {}
-    const data = packProjectSnapshot(name.trim(), { leanMedia: true });
-    try { S._projName = name.trim(); } catch (_) {}
-    ui.step('pack', 'تم التجميع — كائنات ' + (data.objs || []).length + ' · سكربتات ' + (data.scripts || []).length + ' · ملفات ' + Object.keys(data.media || {}).length + ' · مجلدات ميديا ' + Object.keys(data.mediaFolders || {}).length, 'ok');
-    ui.pct(22);
-
-    ui.step('json', 'كتابة project.json', 'run'); await cvTick();
-    const zip = new JSZip();
-    zip.file('project.json', JSON.stringify(data, null, 2));
-    // ملف جرد داخل المشروع
-    try {
-      const inv = [
-        'Hawa Project Inventory — ' + data.name,
-        'format=' + (data.format || '') + ' version=' + (data.version || ''),
-        'objs=' + (data.objs || []).length,
-        'groups=' + (data.groups || []).length,
-        'scripts=' + (data.scripts || []).length,
-        'sdefs=' + (data.sdefs || []).length,
-        'media=' + Object.keys(data.media || {}).length,
-        'mediaFolders=' + Object.keys(data.mediaFolders || {}).length,
-        'mediaOrder=' + (data.mediaOrder || []).length,
-        'scriptFolders=' + Object.keys(data.scriptFolders || {}).length,
-        'sdefFolders=' + Object.keys(data.sdefFolders || {}).length,
-        'progressEnabled=' + !!data.progressEnabled,
-        'progressScripts=' + (data.progressScripts || []).length,
-        'progressFolders=' + Object.keys(data.progressFolders || {}).length,
-        'playNet=' + data.playNet,
-        'roomMinEnabled=' + !!data.roomMinEnabled,
-        'roomFillExact=' + !!data.roomFillExact,
-        'roomMinPlayers=' + (data.roomMinPlayersSetting != null ? data.roomMinPlayersSetting : data.roomMinPlayers),
-        'padGame=' + !!data.padGame,
-        'snap=' + data.snap,
-        'showCoord=' + !!data.showCoord,
-        'gridVisible=' + (data.gridVisible !== false),
-        'player=' + (data.player ? 'yes' : 'no'),
-        'builderCam=' + (data.builderCam ? 'yes' : 'no'),
-        'nid=' + data.nid + ' sid=' + data.sid + ' did=' + data.did + ' mid=' + data.mid + ' gnid=' + data.gnid,
-        'savedAt=' + data.savedAt
-      ].join('\n');
-      zip.file('INVENTORY.txt', inv);
-    } catch (_) {}
-    zip.file('README.txt', 'Hawa Engine Project\n' + data.name + '\nارفع هذا الـ ZIP من زر «رفع المشروع» لمتابعة البناء.\nيحفظ كل المشهد والبرمجة وملفاتي والمجلدات والتقدم والإعدادات والتشيك بوكس.\nشوف INVENTORY.txt للجرد.\n');
-    ui.step('json', 'تم كتابة project.json + INVENTORY.txt', 'ok');
-    ui.pct(35);
-
-    ui.step('media', 'إرفاق الوسائط', 'run'); await cvTick();
-    // اقرأ البيانات من S.media الحي (مش من الـ lean) عشان كل ملف يترفق
-    const liveMedia = S.media || {};
-    let nMed = 0, nMiss = 0;
-    for (const id of Object.keys(data.media || liveMedia)) {
-      const m = liveMedia[id] || (data.media && data.media[id]);
-      if (!m) continue;
-      const dataUrl = m.data ? String(m.data) : '';
-      if (!dataUrl || dataUrl.indexOf('base64') < 0 && dataUrl.indexOf(',') < 0) {
-        // لو مفيش data في الذاكرة — حاول من الميتاداتا لو موجودة
-        if (!dataUrl) { nMiss++; continue; }
-      }
-      try {
-        const comma = dataUrl.indexOf(',');
-        const b64 = comma > 0 ? dataUrl.slice(comma + 1) : dataUrl;
-        const bin = atob(b64);
-        const arr = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-        const safe = String(m.name || id).replace(/[^\w\u0600-\u06FF.\-]+/g, '_');
-        zip.file('media/' + id + '_' + safe, arr);
-        nMed++;
-      } catch (_) { nMiss++; }
-    }
-    ui.step('media', 'وسائط: ' + nMed + ' ملف' + (nMiss ? (' · ناقص ' + nMiss) : ''), nMiss && !nMed ? 'warn' : 'ok');
-    ui.pct(55);
+    ui.step('pack', 'تجميع مجلد المشروع (نفس بنية المجلد على الجهاز)', 'run'); ui.pct(8); await cvTick();
+    const tree = await buildProjectFolderTree(pname, k => {
+      if (k === 'write') ui.step('pack', 'كتابة hawa-project.json + الميديا + البرمجة + التقدم…', 'run');
+      if (k === 'disk') ui.step('pack', 'ضم باقي محتويات مجلد المشروع (شخصيات وأي مجلدات تانية)…', 'run');
+    });
+    const data = tree.data;
+    try { S._projName = pname; } catch (_) {}
+    ui.step('pack', 'تم التجميع — كائنات ' + (data.objs || []).length + ' · سكربتات ' + (data.scripts || []).length + ' · ملفات ' + Object.keys(data.media || {}).length
+      + (tree.fromDisk ? (' · +' + tree.fromDisk + ' ملف من المجلد') : '') + (tree.chars ? (' · شخصيات ' + tree.chars) : ''), 'ok');
+    ui.pct(30); await cvTick();
 
     ui.step('zip', 'ضغط الحزمة', 'run'); await cvTick();
-    const blob = await zip.generateAsync(
-      { type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } },
-      meta => { ui.pct(55 + 30 * (meta.percent || 0) / 100); ui.step('zip', 'ضغط — ' + Math.round(meta.percent || 0) + '%', 'run'); }
-    );
-    ui.step('zip', 'تم الضغط — ' + (blob.size / 1024 / 1024).toFixed(2) + ' MB', 'ok');
-    ui.pct(92);
+    const z = await zipDirToBlob(tree.root, pc => { ui.pct(30 + 56 * pc / 100); ui.step('zip', 'ضغط — ' + Math.round(pc) + '%', 'run'); });
+    const blob = z.blob;
+    ui.step('zip', 'تم الضغط — ' + z.count + ' ملف · ' + z.dirs + ' مجلد · ' + (blob.size / 1024 / 1024).toFixed(2) + ' MB', 'ok');
+    ui.pct(90);
 
     ui.step('dl', 'حفظ الملف على الجهاز', 'run'); await cvTick();
-    ui.fname = (name.trim().replace(/[^\w\u0600-\u06FF\-]+/g, '_') || 'hawa-project') + '.zip';
+    ui.fname = (pname.replace(/[^\w؀-ۿ\-]+/g, '_') || 'hawa-project') + '.zip';
     ui.url = URL.createObjectURL(blob);
     let exportInfo = null;
     try {
@@ -17166,6 +17343,7 @@ async function downloadProjectZip() {
       const where = exportInfo.method === 'createDocument' ? ('تم الحفظ في المكان اللي اخترته: ' + ui.fname)
         : exportInfo.method === 'exportsFolder' ? ('اتحفظ في مجلد التخزين/Exports/' + ui.fname)
         : exportInfo.method === 'share' ? ('تمت المشاركة: ' + ui.fname)
+        : exportInfo.method === 'downloads' ? ('اتحفظ في التنزيلات: ' + ui.fname)
         : ('تنزيل: ' + ui.fname);
       ui.step('dl', where, 'ok');
     } else {
@@ -17173,9 +17351,10 @@ async function downloadProjectZip() {
     }
     ui.pct(100);
     ui.report([
-      '«' + data.name + '» · ' + (blob.size / 1024 / 1024).toFixed(2) + ' MB',
+      '«' + data.name + '» · ' + (blob.size / 1024 / 1024).toFixed(2) + ' MB · ' + z.count + ' ملف',
       'كائنات ' + (data.objs || []).length + ' · برمجة ' + (data.scripts || []).length + ' · كائنات برمجية ' + (data.sdefs || []).length,
-      'تقدم ' + ((data.progressScripts || []).length) + ' · وسائط ' + nMed
+      'تقدم ' + ((data.progressScripts || []).length) + ' · ملفاتي ' + Object.keys(data.media || {}).length,
+      'الـ ZIP = نفس مجلد المشروع بالظبط — افتحه أو ارفعه من «رفع المشروع»'
     ], 'ok');
     ui.finish('المشروع جاهز — احفظه من نافذة النظام إن ظهرت', true, [
       { t: 'إغلاق', pri: true, fn: () => ui.close() }
@@ -17240,6 +17419,58 @@ async function classifyHawaZip(file) {
   return { kind: 'unknown', data: null, names, zip };
 }
 
+/** بعد رفع ZIP بنية مجلد المشروع: أي ملف/مجلد زيادة عن اللي المحرك بيحفظه بنفسه (characters creator وأي حاجة جديدة)
+ *  بيتنسخ لمجلد المشروع على الجهاز زي ما هو. لو مفيش مجلد مربوط، الشخصيات بتتحفظ في المتصفح. */
+async function importExtraProjectFolders(zroot) {
+  const CANON = new Set(['hawa-project.json', 'readme.txt', 'media', 'programing', 'programedobj', 'progress', 'vbc', 'hawa video projects']);
+  const files = await walkDirFiles(zroot);
+  let n = 0;
+  if (StoreFS && StoreFS.isFolderLike && StoreFS.isFolderLike() && StoreFS.handle) {
+    try { await StoreFS.saveAll(); } catch (e) { console.warn(e); }
+    const dest = StoreFS.handle;
+    const exists = async (path) => {
+      try {
+        const parts = path.split('/'); let d = dest;
+        for (let i = 0; i < parts.length - 1; i++) d = await d.getDirectoryHandle(parts[i]);
+        await d.getFileHandle(parts[parts.length - 1]); return true;
+      } catch (_) { return false; }
+    };
+    for (const d of (files.dirs || [])) {
+      if (CANON.has(d.split('/')[0].toLowerCase())) continue;
+      try { let cur = dest; for (const pn of d.split('/')) cur = await cur.getDirectoryHandle(pn, { create: true }); } catch (_) {}
+    }
+    for (const f of files) {
+      const top = f.path.split('/')[0].toLowerCase();
+      const canon = CANON.has(top);
+      if (canon && f.path.indexOf('/') < 0) continue;        // الملفات الأساسية اتكتبت بالحفظ
+      if (canon && await exists(f.path)) continue;
+      try {
+        const parts = f.path.split('/'); let d = dest;
+        for (let i = 0; i < parts.length - 1; i++) d = await d.getDirectoryHandle(parts[i], { create: true });
+        const fh = await d.getFileHandle(parts[parts.length - 1], { create: true });
+        const w = await fh.createWritable();
+        await w.write(await (await f.handle.getFile()).arrayBuffer());
+        await w.close();
+        n++;
+      } catch (e) { console.warn('copy extra', f.path, e); }
+    }
+  } else if (window.HawaCharStudio && HawaCharStudio.Store && HawaCharStudio.Store.save) {
+    // مفيش مجلد مربوط: الشخصيات (characters creator/*/character.json + character.js) تتحفظ في المتصفح
+    for (const f of files) {
+      const m = /^characters creator\/([^/]+)\/character\.json$/.exec(f.path);
+      if (!m) continue;
+      try {
+        const meta = JSON.parse(await (await f.handle.getFile()).text());
+        if (!meta || meta.format !== 'hawa-character-v1') continue;
+        let code = '';
+        try { const cf = await zroot.getDirectoryHandle('characters creator'); const cd = await cf.getDirectoryHandle(m[1]); code = await (await (await cd.getFileHandle('character.js')).getFile()).text(); } catch (_) {}
+        await HawaCharStudio.Store.save({ id: meta.id || m[1], name: meta.name || m[1], values: meta.values || {}, code });
+        n++;
+      } catch (e) { console.warn('char import', e); }
+    }
+  }
+  return { n };
+}
 async function uploadProjectZip(file) {
   if (!file) return;
   if (typeof JSZip === 'undefined') { await uiAlert('JSZip غير محمّل'); return; }
@@ -17250,11 +17481,24 @@ async function uploadProjectZip(file) {
       return;
     }
     const zip = cls.zip || await JSZip.loadAsync(file);
+    /* v2.89.79: ZIP بنفس بنية مجلد المشروع (hawa-project.json + media/ + programing/ …) — بنقراه بنفس كود قراءة المجلد
+       (مباشر في الجذر أو جوه مجلد واحد متغلّف بيه) */
+    let folderRoot = null;
+    {
+      const hp = Object.keys(zip.files).filter(n => !zip.files[n].dir && /(^|\/)hawa-project\.json$/i.test(n) && !/(^|\/)__MACOSX\//.test(n))
+        .sort((a, b) => a.split('/').length - b.split('/').length)[0];
+      if (hp) folderRoot = zipToMemDir(zip, hp.slice(0, hp.length - 'hawa-project.json'.length));
+    }
     const jsonNames = Object.keys(zip.files).filter(n => /\.json$/i.test(n) && !zip.files[n].dir);
     const rank = n => { const b = (n.split('/').pop() || '').toLowerCase(); return b === 'project.json' || b === 'hawa-project.json' ? 0 : b === 'game.json' ? 1 : 2; };
     const skip = n => /(^|\/)(manifest|player_config|package)\.json$/i.test(n);
     const cands = jsonNames.filter(n => !skip(n)).sort((a, b) => rank(a) - rank(b));
     let data = cls.data || null;
+    if (folderRoot) {
+      let fd = null;
+      try { fd = await StoreFS.readFolder(folderRoot); } catch (e) { console.warn('read zip folder', e); }
+      if (fd && (fd.objs || fd.scripts || fd.sdefs)) data = fd; else folderRoot = null;
+    }
     if (!data) {
       for (const n of cands) {
         try {
@@ -17290,7 +17534,7 @@ async function uploadProjectZip(file) {
     if (!data.media) data.media = {};
     if (!Array.isArray(data.mediaOrder)) data.mediaOrder = Object.keys(data.media);
     if (!data.mediaFolders || typeof data.mediaFolders !== 'object') data.mediaFolders = {};
-    const mediaFiles = Object.keys(zip.files).filter(n => (n.startsWith('media/') || n.startsWith('assets/')) && !zip.files[n].dir && !/(^|\/)inline_/.test(n));
+    const mediaFiles = folderRoot ? [] : Object.keys(zip.files).filter(n => (n.startsWith('media/') || n.startsWith('assets/')) && !zip.files[n].dir && !/(^|\/)inline_/.test(n));
     for (const path of mediaFiles) {
       const base = path.split('/').pop() || '';
       // id = الجزء قبل أول _ (مثل m12_photo.png → m12)
@@ -17343,11 +17587,15 @@ async function uploadProjectZip(file) {
       try { syncPlayNetUI(); } catch (_) {}
       try { save(); } catch (_) {}
     } catch (_) {}
+    let extraInfo = '';
+    if (folderRoot) {
+      try { const r = await importExtraProjectFolders(folderRoot); if (r && r.n) extraInfo = ' · +' + r.n + ' ملف إضافي (شخصيات/مجلدات)'; } catch (e) { console.warn('extra folders', e); }
+    }
     try {
       const v = (typeof verifyProjectIntegrity === 'function') ? verifyProjectIntegrity() : null;
       const pn = detectPlayNet(data);
       const mode = (pn === 'online' || pn === 'offline') ? (' · ' + (pn === 'online' ? 'أونلاين' : 'أوفلاين')) : '';
-      tip('✔ تم رفع المشروع' + mode + (v ? (' · ' + v.summary) : ''));
+      tip('✔ تم رفع المشروع' + mode + (v ? (' · ' + v.summary) : '') + extraInfo);
       if (v && !v.ok && v.issues.length) console.warn('رفع مشروع — ملاحظات:', v.issues);
     } catch (_) {
       try { tip('✔ تم رفع المشروع — تقدر تكمّل'); } catch (__) {}
