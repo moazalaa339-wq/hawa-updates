@@ -34,6 +34,7 @@
     buttons: {},            // id -> down
     axes: {},               // id -> {x,y} لجويستيك
     values: {},             // id -> 0..1 لسلايدر
+    deltas: {},             // id -> {x,y} حركة الماوس باد (بتتجمع لحد ما الكود يقراها)
     lastCode: null,         // نفس الكود بعد أي انقطاع عشان الموبايل يرجع لنفس الجلسة تلقائي
     layout: [],
     layoutDirty: false,
@@ -147,6 +148,11 @@
         var k = String(ev.id);
         st.buttons[k] = !!ev.down;
         if (ev.axis) st.axes[k] = { x: +ev.axis[0] || 0, y: +ev.axis[1] || 0 };
+        if (ev.delta) {
+          var dd = st.deltas[k] || { x: 0, y: 0 };
+          dd.x += +ev.delta[0] || 0; dd.y += +ev.delta[1] || 0;
+          st.deltas[k] = dd;
+        }
         if (ev.value != null) st.values[k] = +ev.value || 0;
         if (ev.seq > st.since) st.since = ev.seq;
       });
@@ -175,7 +181,7 @@
         if (st.layoutDirty) pushLayout();
         // الموبايل اتقطع من غير ما يبعت bye
         if (st.phone && Date.now() - st.phoneAt > PHONE_TTL_MS) {
-          st.phone = false; st.quat = null; st.hands = []; st.buttons = {}; st.axes = {}; st.values = {};
+          st.phone = false; st.quat = null; st.hands = []; st.buttons = {}; st.axes = {}; st.values = {}; st.deltas = {};
           emit();
         }
         st.pollTimer = setTimeout(loop, POLL_MS);
@@ -184,7 +190,7 @@
         st.inFlight = false;
         if (e && e.status === 404) { // الجلسة اتقفلت على السيرفر — نعيد فتحها بنفس الكود
           st.running = false; st.phone = false; st.quat = null; st.hands = []; st.buttons = {};
-          st.axes = {}; st.values = {};
+          st.axes = {}; st.values = {}; st.deltas = {};
           emit();
           // الـ watchdog هيعيد فتح الجلسة بنفس الكود (st.lastCode) خلال ثانية
           st.pollTimer = setTimeout(loop, WATCH_MS);
@@ -264,6 +270,34 @@
     api('/api/vr/vis', { code: st.code, ids: st.visIds }).catch(function () { st.lastVis = null; });
   }
 
+  /* «اتصل بالهاتف»: أي موبايل فاتح VBC بيظهر له طلب انضمام لمدة 30 ثانية */
+  function waitRunning(ms) {
+    return new Promise(function (resolve, reject) {
+      var t0 = Date.now();
+      (function tick() {
+        if (st.running && st.code) return resolve(st.code);
+        if (Date.now() - t0 > ms) return reject(new Error('الجلسة ما اتفتحتش'));
+        if (!st.starting) startNow().catch(function () {});
+        setTimeout(tick, 120);
+      })();
+    });
+  }
+  function call() {
+    st.wanted = true;
+    ensureWatchdog();
+    var attempt = function () {
+      return waitRunning(5000).then(function () { return api('/api/vr/call', { code: st.code }); });
+    };
+    return attempt().catch(function (e) {
+      // الجلسة اتقفلت من السيرفر (404): نعيد فتحها بنفس الكود ونحاول مرة تانية
+      if (e && e.status === 404) {
+        st.running = false;
+        return attempt();
+      }
+      throw e;
+    });
+  }
+
   function setLayout(items, extra) {
     st.layout = Array.isArray(items) ? items.slice(0, 256) : [];
     st.extra = extra || st.extra || {};
@@ -277,7 +311,7 @@
     if (st.pollTimer) clearTimeout(st.pollTimer);
     st.pollTimer = null;
     var code = st.code;
-    st.running = false; st.code = null; st.lastCode = null; st.phone = false; st.quat = null; st.hands = []; st.buttons = {}; st.axes = {}; st.values = {};
+    st.running = false; st.code = null; st.lastCode = null; st.phone = false; st.quat = null; st.hands = []; st.buttons = {}; st.axes = {}; st.values = {}; st.deltas = {};
     st.hQ = []; st.hSince = 0;
     emit();
     if (code) api('/api/vr/close', { code: code }).catch(function () {});
@@ -295,6 +329,14 @@
 
   /* takeHandSamples(): العينات الجديدة من الموبايل من آخر مرة اتسحبت — كل عينة {t, arr, gen, hands}
      t = وقت الفريم عند الموبايل، arr = وقت وصولها للكمبيوتر (نفس ساعة performance.now بالثواني) */
+  /* takeDelta(id): حركة الماوس باد من آخر قراءة {x,y} بالبكسل، وبعدين بتتصفّر */
+  function takeDelta(id) {
+    var k = String(id);
+    var d = st.deltas[k];
+    if (!d) return { x: 0, y: 0 };
+    delete st.deltas[k];
+    return { x: d.x, y: d.y };
+  }
   function takeHandSamples() {
     var q = st.hQ;
     st.hQ = [];
@@ -303,7 +345,9 @@
 
   window.HawaVRBridge = {
     start: start,
+    call: call,
     takeHandSamples: takeHandSamples,
+    takeDelta: takeDelta,
     stop: stop,
     setLayout: setLayout,
     vibrate: vibrate,

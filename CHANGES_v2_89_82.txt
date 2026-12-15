@@ -1,0 +1,15 @@
+v2.89.82
+1) الـ HUD اللي بيفضل ظاهر بعد حذف/تعطيل ملف برمجة (لازم ريفريش قبل كده):
+   الـ HUD ممكن يكون متنقل كنسخة (clone) جوه نافذة الاختبار المستقلة، والمسح كان بيحصل في المستند الرئيسي بس.
+   دلوقتي بيتمسح من المستندين، وأي تغيير في الملفات بيمسح كل الـ HUD القديم قبل إعادة التشغيل.
+   (engine.js: clearAllScriptHuds / purgeRuntimeOwners / hawaScriptsChanged / _hudDocs)
+2) العارض ثلاثي الأبعاد للكائنات البرمجية: الألوان كانت باهتة/مش باينة.
+   العارض بقى بنفس مخرج الألوان sRGB بتاع المحرك، من غير tone mapping، وإضاءة أقوى، وضباب أبعد،
+   وتأطير تلقائي للكاميرا على حجم الكائن الحقيقي. (makeMiniScene / openSobj / runPlayerLoop)
+3) لوحة البارامترات في كل الأقسام البرمجية (ملفات البرمجة، الكائنات البرمجية، حفظ التقدم، والشريط الجانبي للكائن):
+   على يمين النافذة قائمة بعناوين الأقسام، والضغط على عنوان بيعمل سكرول لقسمه. (paramSecNavEnhance + style.css)
+4) ملفاتي: دعم ملفات Excel (xlsx/xlsm/xls/ods/csv) وWord (docx/doc/odt/rtf) وPDF.
+   - بارامترات جديدة: type:'excel' / 'word' / 'pdf' (اختيار من ملفاتي).
+   - داخل السكربتات: Game.media.text(ref), Game.media.bytes(ref), Game.media.kind(ref),
+     await Game.media.excel(ref) → [{name, rows}], await Game.media.word(ref) → نص، await Game.media.pdf(ref) → نص تقريبي.
+   - قراءة PDF تقريبية (من content streams)، ومش بتقرأ الخطوط المعقدة أو الملفات الممسوحة ضوئياً.

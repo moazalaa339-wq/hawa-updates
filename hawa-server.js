@@ -607,35 +607,56 @@ function createHawaServer(opts) {
       for (const ck of ['bg', 'fg']) {
         if (ck in v) p[ck] = String(v[ck] || '').replace(/[^#a-zA-Z0-9(),.%\s-]/g, '').slice(0, 40);
       }
-      for (const nk of ['x', 'y', 'w', 'h']) {
-        if (nk in v) { const n = Number(v[nk]); if (Number.isFinite(n)) p[nk] = vrClamp(n, 0, 100); }
+      for (const nk of ['x', 'y']) {
+        if (nk in v) { const n = Number(v[nk]); if (Number.isFinite(n)) p[nk] = vrClamp(n, -30, 130); }
       }
+      for (const nk of ['w', 'h']) {
+        if (nk in v) { const n = Number(v[nk]); if (Number.isFinite(n)) p[nk] = vrClamp(n, 0.5, 150); }
+      }
+      if ('shape' in v) p.shape = String(v.shape || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24);
+      if ('points' in v) p.points = String(v.points || '').replace(/[^0-9.,;\-]/g, '').slice(0, 2000);
+      if ('opacity' in v) { const n = Number(v.opacity); if (Number.isFinite(n)) p.opacity = vrClamp(n, 0.1, 1); }
+      if ('svg' in v) p.svg = vrCleanSvg(v.svg);
       out[String(k).slice(0, 40)] = p;
     }
     return out;
   }
 
+  // تصميم الزر بالـSVG: بنشيل السكربت وأي on* وjavascript: هنا، والتنظيف الكامل بيحصل على الموبايل
+  function vrCleanSvg(v) {
+    let s = String(v == null ? '' : v).slice(0, 20000);
+    s = s.replace(/<\s*script[\s\S]*?<\/\s*script\s*>/gi, '').replace(/<\s*script[^>]*>/gi, '');
+    s = s.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/javascript:/gi, '');
+    return s;
+  }
   function vrCleanItems(items) {
     const out = [];
     if (!Array.isArray(items)) return out;
+    const num = (v, lo, hi, dflt) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? vrClamp(n, lo, hi) : dflt;
+    };
     for (const it of items.slice(0, 256)) {
       if (!it || typeof it !== 'object' || it.id == null) continue;
       let kind = String(it.type || 'button').toLowerCase();
-      if (!['button', 'joystick', 'slider'].includes(kind)) kind = 'button';
+      if (!['button', 'joystick', 'slider', 'pad'].includes(kind)) kind = 'button';
       const img = String(it.image || '');
       out.push({
         id: String(it.id).slice(0, 40),
         label: String(it.label || '').slice(0, 40),
-        x: Number(it.x) || 50,
-        y: Number(it.y) || 50,
-        w: Number(it.w) || 64,
-        h: Number(it.h) || 64,
+        // الأماكن والمقاسات حرة: ممكن تبقى برا الشاشة شوية (عشان ما تتقفلش على الحدود)
+        x: num(it.x, -30, 130, 50),
+        y: num(it.y, -30, 130, 50),
+        w: num(it.w, 0.5, 150, 16),
+        h: num(it.h, 0.5, 150, 8),
         temp: !!it.temp,
         image: img.startsWith('data:image/') ? img.slice(0, 400000) : '',
         bg: String(it.bg || '').replace(/[^#a-zA-Z0-9(),.%\s-]/g, '').slice(0, 40),
         fg: String(it.fg || '').replace(/[^#a-zA-Z0-9(),.%\s-]/g, '').slice(0, 40),
         shape: String(it.shape || 'rect').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24) || 'rect',
-        points: String(it.points || '').replace(/[^0-9.,;\-]/g, '').slice(0, 400),
+        points: String(it.points || '').replace(/[^0-9.,;\-]/g, '').slice(0, 2000),
+        opacity: num(it.opacity, 0.1, 1, 1),
+        svg: vrCleanSvg(it.svg),
         type: kind,
         dir: it.dir === 'v' ? 'v' : 'h'
       });
@@ -700,9 +721,15 @@ function createHawaServer(opts) {
     }
     if (method === 'GET' && p === '/api/vr/list') {
       const sessions = [];
-      for (const [c, s] of vrSessions) sessions.push({ code: c, name: s.name, phone: vrPhoneAlive(s, now) });
+      for (const [c, s] of vrSessions) sessions.push({ code: c, name: s.name, phone: vrPhoneAlive(s, now), calling: now - (s.calledAt || 0) < 30000 });
       sessions.sort((a, b) => a.name.localeCompare(b.name));
       return sendJson(res, { ok: true, sessions });
+    }
+    if (method === 'POST' && p === '/api/vr/call') {
+      const s = vrGet(d.code);
+      if (!s) return sendJson(res, { ok: false, error: 'الجلسة مش موجودة' }, 404);
+      s.calledAt = now; s.hostSeen = now;
+      return sendJson(res, { ok: true });
     }
     if (method === 'POST' && p === '/api/vr/join') {
       const s = vrGet(d.code);
@@ -758,6 +785,10 @@ function createHawaServer(opts) {
       if (d.value != null && Number.isFinite(Number(d.value))) {
         ev.value = vrClamp(Number(d.value), 0, 1);
         ev.down = ev.value > 0.01;
+      }
+      if (Array.isArray(d.delta) && d.delta.length === 2) {
+        const dl = [Number(d.delta[0]), Number(d.delta[1])];
+        if (dl.every((v) => Number.isFinite(v))) ev.delta = [vrClamp(dl[0], -400, 400), vrClamp(dl[1], -400, 400)];
       }
       s.btns.push(ev);
       if (s.btns.length > VR_BTN_CAP) s.btns.splice(0, s.btns.length - VR_BTN_CAP);

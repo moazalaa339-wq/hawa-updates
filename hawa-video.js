@@ -8139,7 +8139,15 @@ L.push('- للأجزاء الموجودة استخدم أسماءها بالظب
     return false;
   }
   function mediaKindFrom(mime, name, data) {
+    /* v2.89.83: نفس منطق المحرك (كل الامتدادات: صور/صوت/فيديو/Excel/Word/PDF) */
+    try { if (typeof window.mediaKindFrom === 'function' && window.mediaKindFrom !== mediaKindFrom) return window.mediaKindFrom(mime, name, data); } catch (_) {}
     const m = String(mime || '').toLowerCase();
+    const nn = String(name || '').toLowerCase();
+    if (/\.(xlsx|xlsm|xlsb|xltx|xls|ods|csv|tsv)$/.test(nn)) return 'excel';
+    if (/\.(docx|docm|dotx|doc|odt|rtf)$/.test(nn)) return 'word';
+    if (/\.(jfif|jpe|avif|apng|tiff?|heic|heif|ico)$/.test(nn)) return 'image';
+    if (/\.(opus|oga|wma|aiff?|midi?|amr|weba|mka)$/.test(nn)) return 'audio';
+    if (/\.(avi|wmv|flv|3gp|3g2|ogv|mpe?g|m4v|qt|asf)$/.test(nn)) return 'video';
     const n = String(name || '').toLowerCase();
     if (m.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(n)) return 'image';
     if (m.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(n)) return 'audio';
@@ -8218,7 +8226,7 @@ L.push('- للأجزاء الموجودة استخدم أسماءها بالظب
       if (!S.media) S.media = {};
       if (!Array.isArray(S.mediaOrder)) S.mediaOrder = [];
       if (S.mid == null) S.mid = 1;
-      const id = 'm' + (S.mid++);
+      const id = (window.HawaEngineBridge && window.HawaEngineBridge.nextMediaId) ? window.HawaEngineBridge.nextMediaId() : 'm' + (S.mid++);
       S.media[id] = entry;
       if (S.mediaOrder.indexOf(id) < 0) S.mediaOrder.push(id);
       try { S.dirty = 1; S.needSave = 1; } catch (_) {}

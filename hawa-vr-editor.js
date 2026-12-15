@@ -46,16 +46,17 @@
         bind: String(it.bind || '').slice(0, 300),
         id: String(it.id).slice(0, 40),
         kind: it.kind === 'obj' ? 'obj' : 'btn',
-        type: ['joystick', 'slider'].indexOf(it.type) >= 0 ? it.type : 'button',
+        type: ['joystick', 'slider', 'pad'].indexOf(it.type) >= 0 ? it.type : 'button',
         dir: it.dir === 'v' ? 'v' : 'h',
         refId: it.refId != null ? it.refId : null,
         label: String(it.label || '').slice(0, 40),
         shape: shp() ? shp().cleanShape(it.shape) : (it.shape === 'circle' ? 'circle' : 'rect'),
         bg: cleanColor(it.bg), fg: cleanColor(it.fg), image: cleanImage(it.image), opacity: cleanOpacity(it.opacity),
-        x: clamp(Number(it.x), 0, 100, 50),
-        y: clamp(Number(it.y), 0, 100, 50),
-        w: clamp(Number(it.w), 2, 100, 16),
-        h: clamp(Number(it.h), 2, 100, 8)
+        svg: String(it.svg || '').slice(0, 20000),
+        x: clamp(Number(it.x), -30, 130, 50),
+        y: clamp(Number(it.y), -30, 130, 50),
+        w: clamp(Number(it.w), 0.5, 150, 16),
+        h: clamp(Number(it.h), 0.5, 150, 8)
       });
     });
     return out;
@@ -115,7 +116,7 @@
     });
     return out;
   }
-  var SHAPE_NAMES = { rect: 'مستطيل', round: 'مستطيل مدوّر', pill: 'كبسولة', circle: 'دائري', triangle: 'مثلث', diamond: 'معيّن', hexagon: 'سداسي', octagon: 'ثماني', star: 'نجمة', heart: 'قلب' };
+  var SHAPE_NAMES = { rect: 'مستطيل', round: 'مستطيل مدوّر', pill: 'كبسولة', circle: 'دائري', triangle: 'مثلث', diamond: 'معيّن', hexagon: 'سداسي', octagon: 'ثماني', star: 'نجمة', heart: 'قلب', custom: 'حر (مرسوم)' };
   var SHAPE_OPTS = Object.keys(SHAPE_NAMES).map(function (k) { return '<option value="' + k + '">' + SHAPE_NAMES[k] + '</option>'; }).join('');
   function clamp(v, a, b, dflt) {
     if (!isFinite(v)) return dflt;
@@ -153,7 +154,7 @@
     try {
       var eng = ENG();
       if (eng && eng.inGame && eng.inGame()) {
-        return (st.playNet === 'online' ? 'لعبة أونلاين' : 'لعبة أوفلاين') + ' · ' + n;
+        return st.playNet === 'online' ? ('لعبة أونلاين · ' + n) : n;   // أوفلاين: الكمبيوتر يظهر على الموبايل باسم اللعبة بس
       }
       var onBuild = /build\.html$/i.test(location.pathname) || location.pathname.slice(-1) === '/';
       if (onBuild && st && st.mode === 'play') return 'وضع اختبار · ' + n;
@@ -172,7 +173,7 @@
   function toPhone(it) {
     var base = { id: it.id, label: it.label, x: it.x, y: it.y, w: it.w, h: it.h, shape: it.shape, points: it.points || '', temp: !!it.temp,
                  type: it.type || 'button', dir: it.dir || 'h',
-                 bg: it.bg || '', fg: it.fg || '', image: it.image || '', opacity: cleanOpacity(it.opacity) };
+                 bg: it.bg || '', fg: it.fg || '', image: it.image || '', opacity: cleanOpacity(it.opacity), svg: it.svg || '' };
     // اختيار المستخدم من المحرر بيكسب على الـ bind (الـ bind بيشتغل كقيمة افتراضية بس)
     var bound = resolveBind(it);
     if (it.bg) delete bound.bg;
@@ -404,6 +405,21 @@
     '#vrEd .vre-item{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;font-weight:900;font-size:13px;color:#1d0712;background:linear-gradient(145deg,#ffe4f1,#f472b6);border-radius:12px;box-shadow:0 6px 14px -6px rgba(0,0,0,.7);cursor:move;touch-action:none;min-width:24px;min-height:24px;overflow:hidden;white-space:nowrap}',
     '#vrEd .vre-item.obj{background:linear-gradient(145deg,#e9f9ff,#22d3ee);color:#042029}',
     '#vrEd .vre-item.circle{border-radius:50%}',
+    '#vrEd .vre-item.vsvg{background:none;box-shadow:none;border-radius:0;overflow:visible;color:#f4efe4}',
+    '#vrEd .vre-item.vsvg>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}',
+    '#vrEd .vre-item.vsvg>span{position:relative;z-index:1}',
+    '#vrEd .vre-item.pad{background:radial-gradient(circle at 1px 1px,rgba(255,228,241,.35) 1px,transparent 1.6px) 0 0/12px 12px,rgba(255,228,241,.08);border:2px dashed rgba(255,228,241,.5);box-shadow:none;color:#f4efe4}',
+    '#vrDrawBox .vd-stage{position:relative;border:1px solid rgba(255,214,150,.25);border-radius:12px;background:#06050a;overflow:hidden;flex:0 0 auto}',
+    '#vrDrawOv{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}',
+    '#vrDrawOv[hidden]{display:none}',
+    '#vrDrawBox{position:relative;z-index:1;background:#0e0c14;border:1px solid rgba(255,214,150,.2);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px;color:#f4efe4;font:13px/1.5 Cairo,Tahoma,sans-serif;max-width:94vw;width:max-content}',
+    '#vrDrawBox .vd-hd{display:flex;flex-direction:column;gap:4px}',
+    '#vrDrawBox .vd-hd span{font-size:11px;opacity:.7}',
+    '#vrDrawBox svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}',
+    '#vrDrawBox .vd-ft{display:flex;gap:8px;align-items:center;flex-wrap:wrap}',
+    '#vrDrawBox .vd-ft .sp{flex:1}',
+    '#vrDrawBox button{font:inherit;color:inherit;border:1px solid rgba(255,214,150,.25);background:rgba(255,255,255,.05);border-radius:9px;padding:7px 12px;cursor:pointer}',
+    '#vrDrawBox button.pri{background:#f472b6;color:#1d0712;border-color:transparent;font-weight:800}',
     '#vrEd .vre-item.joy{background:radial-gradient(circle,rgba(255,228,241,.18),rgba(255,228,241,.06));border:2px solid rgba(255,228,241,.45);box-sizing:border-box;color:transparent}',
     '#vrEd .vre-knob{position:absolute;left:50%;top:50%;width:38%;height:38%;border-radius:50%;transform:translate(-50%,-50%);background:linear-gradient(145deg,#ffe4f1,#f472b6);box-shadow:0 4px 10px -4px rgba(0,0,0,.7);pointer-events:none}',
     '#vrEd .vre-item.sld{background:rgba(255,228,241,.12);border:2px solid rgba(255,228,241,.4);box-sizing:border-box;border-radius:14px;color:transparent}',
@@ -478,10 +494,19 @@
     p.id = 'vrP';
     p.hidden = true;
     p.innerHTML =
-      '<div class="sub"><span>Hawa VBC controller</span><span id="vrCount" class="mut"></span></div>' +
-      '<div class="vr-big" id="vrStatusBig">غير متصل</div>' +
-      '<div class="vr-row"><button type="button" id="vrOpenEd" class="pri">◉ عرض وتعديل</button></div>' +
-      '<div class="vr-row"><button type="button" id="vrDisable">إيقاف القسم</button><button type="button" id="vrAuto">⬇ تلقائي (ملف القسم كامل)</button></div>' +
+      '<div class="sub"><span>ملفات Hawa VBC</span><span id="vrCount" class="mut">0</span></div>' +
+      '<div class="row">' +
+        '<button type="button" id="vrDlAll" class="media-btn" title="تحميل كل ملفات القسم كـ ZIP">⬇ تحميل الكل</button>' +
+        '<button type="button" id="vrNew" class="pri">＋ ملف جديد</button>' +
+        '<button type="button" id="vrUp">⬆ رفع</button>' +
+        '<button type="button" id="vrAuto" title="تلقائي: ملف للـ AI فيه العالم وكل أكواد الأقسام">⬇ تلقائي</button>' +
+        '<button type="button" id="vrNewFolder" class="media-btn mf-newdir" title="مجلد جديد">＋ مجلد</button>' +
+      '</div>' +
+      '<div class="vr-conn">' +
+        '<div class="vr-big" id="vrStatusBig">غير متصل</div>' +
+        '<div class="vr-row"><button type="button" id="vrCallPhone" class="pri">📲 اتصل بالهاتف</button><button type="button" id="vrOpenEd" class="pri">◉ عرض وتعديل</button></div>' +
+        '<div class="vr-row"><button type="button" id="vrDisable">إيقاف القسم</button></div>' +
+      '</div>' +
       '<div class="sub"><span>إعدادات الموبايل VBC</span><span class="mut" id="vbcGyroNote">—</span></div>' +
       '<details id="vbcSet" class="vbc-set"><summary>⚙ الحساسية والنعومة والاهتزاز</summary>' +
         '<label>الحساسية <input type="range" id="vbcSens" min="0.2" max="2" step="0.05"></label>' +
@@ -506,10 +531,18 @@
           '• شغّل منع إطفاء الشاشة عشان الاتصال ما يقطعش.' +
         '</div>' +
       '</details>' +
-      '<div class="sub"><span>ملفات Hawa VBC</span><span class="mut">تفعيل / تشغيل</span></div>' +
-      '<div id="vrScripts"></div>';
+      '<div id="vrCrumb" class="mf-crumb sf-crumb"></div>' +
+      '<div id="vrList"></div>';
     anchor.parentNode.insertBefore(p, anchor.nextSibling);
     document.getElementById('vrOpenEd').addEventListener('click', openEditor);
+    document.getElementById('vrNew').addEventListener('click', function () { vrNewFile(); });
+    document.getElementById('vrUp').addEventListener('click', vrUpload);
+    document.getElementById('vrNewFolder').addEventListener('click', function () { vrAskName('اسم المجلد', vrAddFolder); });
+    document.getElementById('vrDlAll').addEventListener('click', function () {
+      var e = ENG();
+      try { if (e && e.downloadSectionZip) e.downloadSectionZip('vr'); else engTip('⚠ التحميل مش جاهز — حدّث الصفحة'); }
+      catch (_) { engTip('⚠ فشل التحميل'); }
+    });
     document.getElementById('vrAuto').addEventListener('click', function () {
       var e = ENG();
       if (e && e.autoRun) e.autoRun('vr');
@@ -562,6 +595,7 @@
     if (!Array.isArray(st.vrFiles)) st.vrFiles = [];
     if (!st.vrFolders || typeof st.vrFolders !== 'object') st.vrFolders = {};
     if (st.vrCwd === undefined) st.vrCwd = null;
+    for (var q = 0; q < st.vrFiles.length; q++) { if (st.vrFiles[q] && st.vrFiles[q].enabled === undefined) st.vrFiles[q].enabled = true; }
     if (Array.isArray(st.scripts)) {
       for (var i = st.scripts.length - 1; i >= 0; i--) {
         var sc = st.scripts[i];
@@ -598,8 +632,10 @@
 
   // إدخال اسم (مجلد أو ملف) داخل القسم نفسه بدل prompt()
   function vrAskName(placeholder, cb) {
-    var box = document.getElementById('vrScripts');
-    if (!box) return;
+    var box = document.getElementById('vrP');
+    var anchor = document.getElementById('vrCrumb');
+    if (!box || !anchor) return;
+    var prev = box.querySelector('.vr-ask'); if (prev) prev.remove();
     var row = document.createElement('div');
     row.className = 'vr-ask';
     var inp = document.createElement('input');
@@ -611,7 +647,7 @@
     row.appendChild(inp);
     row.appendChild(vrBtn('حفظ', go, 'pri'));
     row.appendChild(vrBtn('إلغاء', function () { row.remove(); }));
-    box.insertBefore(row, box.firstChild);
+    anchor.parentNode.insertBefore(row, anchor);
     inp.focus();
   }
 
@@ -784,8 +820,116 @@
 
   /* حذف متعدد / تحديث من مكان تاني: نعيد رسم القايمة */
   document.addEventListener('hawa:files-changed', function () { try { renderScripts(); } catch (_) {} });
+  function esc(x) {
+    return String(x == null ? '' : x).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fitStyle(n) { try { var e = ENG(); return e && e.fitNameStyle ? e.fitNameStyle(n) : ''; } catch (_) { return ''; } }
+  function vrFolderFileCount(fid) {
+    var sub = vrSubtreeFolderIds(fid);
+    return ensureVrFiles().filter(function (x) { return sub.indexOf(x.folder || null) !== -1; }).length;
+  }
+  function vrFileById(id) {
+    return ensureVrFiles().filter(function (x) { return String(x.id) === String(id); })[0] || null;
+  }
+  function vrNotify(files) { try { var e = ENG(); if (e && e.filesChanged) e.filesChanged(files || []); } catch (_) {} }
+
+  function vrEditFile(f) {
+    var e = ENG();
+    if (e && e.openEd) { try { e.openEd(f.id, 'vr'); return; } catch (_) {} }
+    openCodeModal(f);
+  }
+
+  function vrDownloadFile(f) {
+    try {
+      var blob = new Blob([String(f.code || '')], { type: 'text/javascript;charset=utf-8' });
+      var a = document.createElement('a');
+      var nm = String(f.name || ('vr_' + f.id));
+      a.href = URL.createObjectURL(blob);
+      a.download = /\.(js|txt)$/i.test(nm) ? nm : nm + '.js';
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    } catch (_) { engTip('⚠ فشل التحميل'); }
+  }
+
+  function vrUpload() {
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.js,.txt,.vbc'; inp.multiple = true;
+    inp.onchange = function () {
+      var st = getS();
+      var left = inp.files.length, added = [];
+      if (!left) return;
+      Array.prototype.forEach.call(inp.files, function (file) {
+        var rd = new FileReader();
+        rd.onload = function () {
+          var n = st.sid || 1; st.sid = n + 1;
+          var f = { id: n, name: file.name, code: String(rd.result || ''), enabled: true, p: {}, folder: st.vrCwd || null };
+          ensureVrFiles().push(f); added.push(f);
+          if (--left === 0) {
+            try { syncEnabledButtons(true); } catch (_) { pushLayout(); }
+            renderScripts(); chgSafe(); vrNotify(added);
+            engTip('✔ اترفع ' + added.length + ' ملف VBC');
+          }
+        };
+        rd.onerror = function () { if (--left === 0) renderScripts(); };
+        rd.readAsText(file);
+      });
+    };
+    inp.click();
+  }
+
+  /* زر 🔗: نافذة الحالة العادية زي باقي الأقسام (الاتصال بيتحدد من // @connect أو // @link في الكود) */
+  function openLinkStatus(f) {
+    var e = ENG();
+    if (e && e.openLinks) e.openLinks('vr', f.id);
+    else engTip('⚠ حدّث الصفحة');
+  }
+
+  /* ---------- زر «اتصل بالهاتف» (مشترك بين القسم وكروت الملفات) ---------- */
+  var callTimer = null;
+  function callPhone(btn) {
+    if (!window.HawaVRBridge) { engTip('⚠ جسر VBC مش محمّل — حدّث الصفحة'); return; }
+    if (!/^https?:$/.test(location.protocol)) { engTip('⚠ افتح البرنامج من السيرفر (مش كملف مباشر) عشان الاتصال بالهاتف يشتغل'); return; }
+    if (isOn()) { engTip('✔ الموبايل متصل بالفعل'); return; }
+    HawaVRBridge.setName(projName());
+    var main = document.getElementById('vrCallPhone');
+    HawaVRBridge.call().then(function () {
+      try { syncEnabledButtons(true); } catch (_) { pushLayout(); }
+      engTip('📲 بنادي على الموبايل… افتح VBC عليه ودوس «انضم» (30 ثانية)');
+      if (main) {
+        var left = 30;
+        clearInterval(callTimer);
+        main.classList.add('calling');
+        main.textContent = '📲 بينادي… ' + left;
+        callTimer = setInterval(function () {
+          left--;
+          if (left <= 0 || isOn()) {
+            clearInterval(callTimer); main.classList.remove('calling'); main.textContent = '📲 اتصل بالهاتف';
+          } else main.textContent = '📲 بينادي… ' + left;
+        }, 1000);
+      }
+    }).catch(function () { engTip('⚠ مقدرتش أنادي — اتأكد إن السيرفر شغال والموبايل على نفس الواي فاي'); });
+  }
+
+  /* ---------- كروت الملفات: نفس شكل باقي الأقسام ---------- */
+  function vrCrumbHtml(cwd, folders) {
+    var stack = [], cur = cwd;
+    while (cur && folders[cur]) { stack.unshift({ id: cur, name: folders[cur].name || 'مجلد' }); cur = folders[cur].parent || null; }
+    var parts = ['<button type="button" data-vr-crumb="">الجذر</button>'];
+    stack.forEach(function (x) { parts.push('<span class="mf-sep">›</span><button type="button" data-vr-crumb="' + esc(x.id) + '">' + esc(x.name) + '</button>'); });
+    return parts.join(' ');
+  }
+
+  var lastSig = '';
+  function vrSig() {
+    var st = getS();
+    return ensureVrFiles().map(function (f) {
+      return [f.id, f.name, f.enabled, f.folder, (f.code || '').length, (f.links || []).length].join(':');
+    }).join('|') + '#' + Object.keys(st.vrFolders || {}).map(function (k) { return k + ':' + st.vrFolders[k].name + ':' + st.vrFolders[k].parent; }).join('|') + '#' + st.vrCwd;
+  }
   function renderScripts() {
-    var box = document.getElementById('vrScripts');
+    var box = document.getElementById('vrList');
     var st = getS();
     if (!box || !st) return;
     injectListCss();
@@ -793,79 +937,147 @@
     var folders = st.vrFolders;
     var cwd = (st.vrCwd && folders[st.vrCwd]) ? st.vrCwd : null;
     st.vrCwd = cwd;
-    box.innerHTML = '';
+    lastSig = vrSig();
 
-    var bar = document.createElement('div');
-    bar.className = 'vr-bar';
-    var where = document.createElement('span');
-    where.className = 'nm';
-    where.textContent = cwd ? ('📁 ' + folders[cwd].name) : '📁 الجذر';
-    bar.appendChild(where);
-    if (cwd) bar.appendChild(vrBtn('⬅ رجوع', function () { vrGoto(folders[cwd].parent || null); }));
-    bar.appendChild(vrBtn('＋ مجلد', function () { vrAskName('اسم المجلد', vrAddFolder); }));
-    bar.appendChild(vrBtn('＋ ملف', function () { vrNewFile(); }, 'pri'));
-    box.appendChild(bar);
+    var crumb = document.getElementById('vrCrumb');
+    if (crumb) {
+      crumb.innerHTML = vrCrumbHtml(cwd, folders);
+      crumb.onclick = function (ev) {
+        var b = ev.target.closest('[data-vr-crumb]');
+        if (!b) return;
+        vrGoto(b.getAttribute('data-vr-crumb') || null);
+      };
+    }
 
-    var any = false;
+    var html = '';
+    if (cwd) {
+      var parent = (folders[cwd] || {}).parent || null;
+      html += '<div class="pcard sf-up" data-vr-up="' + esc(parent || '') + '"><div class="pc-top"><span class="pc-ico">↩</span></div>' +
+        '<div class="pc-name" style="font-size:11px">رجوع</div><div class="pc-meta"><em>للمجلد اللي فوق</em></div></div>';
+    }
     Object.keys(folders).forEach(function (fid) {
       var f = folders[fid];
       if ((f.parent || null) !== cwd) return;
-      any = true;
-      var row = document.createElement('div');
-      row.className = 'vr-file vr-folder';
-      var nm = document.createElement('span');
-      nm.className = 'nm';
-      nm.textContent = '📁 ' + f.name;
-      nm.addEventListener('click', function () { vrGoto(fid); });
-      var acts = document.createElement('div');
-      acts.className = 'acts';
-      acts.appendChild(vrBtn('🗑', function () { vrDeleteFolder(fid); }, 'dng'));
-      row.appendChild(nm);
-      row.appendChild(acts);
-      box.appendChild(row);
+      var nm = f.name || 'مجلد';
+      html += '<div class="pcard sf-folder" data-vr-fopen="' + esc(fid) + '"><div class="pc-top"><span class="pc-ico">📁</span></div>' +
+        '<div class="pc-name" style="' + fitStyle(nm) + '" title="' + esc(nm) + '">' + esc(nm) + '</div>' +
+        '<div class="pc-meta"><em>' + vrFolderFileCount(fid) + ' ملف</em></div>' +
+        '<div class="pc-btns"><button type="button" data-vr-fren="' + esc(fid) + '" title="إعادة تسمية">✎</button>' +
+        '<button type="button" data-vr-fdel="' + esc(fid) + '" class="red" title="حذف">🗑</button></div></div>';
     });
-
     files.forEach(function (f) {
       if ((f.folder || null) !== cwd) return;
-      any = true;
-      var row = document.createElement('div');
-      row.className = 'vr-file';
-      row.setAttribute('data-vr-id', String(f.id));
-      var nm = document.createElement('span');
-      nm.className = 'nm';
-      nm.textContent = f.name || ('ملف ' + f.id);
-      var acts = document.createElement('div');
-      acts.className = 'acts';
-      acts.appendChild(vrBtn('⚙', function () { openFileParams(f); }));
-      if (vrFileButtons(f).length) acts.appendChild(vrBtn('تفعيل', function () { vrActivate(f); }, 'pri'));
-      acts.appendChild(vrBtn('✎', function () { openCodeModal(f); }));
-      acts.appendChild(vrBtn('🗑', function () { vrRemoveFile(f); }, 'dng'));
-      var sw = document.createElement('div');
-      sw.className = 'vr-sw' + (f.enabled ? ' on' : '');
-      sw.setAttribute('role', 'switch');
-      sw.innerHTML = '<i></i>';
-      sw.addEventListener('click', function () {
-        f.enabled = !f.enabled;
-        if (f.enabled) {
-          vrAddButtonsFromFile(f, true);
-          pushLayout();
-        }
-        renderScripts();
-        chgSafe();
-      });
-      acts.appendChild(sw);
-      row.appendChild(nm);
-      row.appendChild(acts);
-      box.appendChild(row);
+      var nm = f.name || ('vr_' + f.id);
+      var on = f.enabled !== false;
+      var nIn = vrFileButtons(f).length;
+      var nLk = ((f.links || []).length) || 0;
+      html += '<div class="pcard prog-card pr-card ' + (on ? 'is-on' : 'is-off') + '" data-vr-id="' + esc(f.id) + '" draggable="true" title="اضغط للتعديل · اسحب للمجلد">' +
+        '<div class="pc-top"><span class="dot"></span><span class="pc-ico">📱</span></div>' +
+        '<div class="pc-name" style="' + fitStyle(nm) + '" title="' + esc(nm) + '">' + esc(nm) + '</div>' +
+        '<div class="pc-meta"><span class="pc-status ' + (on ? 'is-on' : 'is-off') + '" data-vr-tg="' + esc(f.id) + '" title="اضغط للتفعيل / الإيقاف">' + (on ? 'مفعّل' : 'متوقف') + '</span></div>' +
+        '<div class="vr-badges"><span>🎮 <b>' + nIn + '</b> مدخل</span><span>🔗 <b>' + nLk + '</b> اتصال</span></div>' +
+        '<div class="pc-btns"><button type="button" data-vr-call="' + esc(f.id) + '" title="فعّل أزرار الملف ونادي على الهاتف">📲</button>' +
+        '<button type="button" data-vr-dlf="' + esc(f.id) + '" title="تحميل الملف">⬇</button></div>' +
+        '<button type="button" class="pc-act pc-act-pen" data-vr-ed="' + esc(f.id) + '" title="تعديل الكود">✎</button>' +
+        '<button type="button" class="pc-act pc-act-link' + (nLk ? ' is-linked' : '') + '" data-vr-link="' + esc(f.id) + '" title="حالة الاتصال">🔗</button>' +
+        '<button type="button" class="pc-act pc-act-par" data-vr-par="' + esc(f.id) + '" title="بارامترات">⚙</button>' +
+        '<button type="button" class="pc-act pc-act-del" data-vr-del="' + esc(f.id) + '" title="حذف">🗑</button></div>';
     });
+    if (!html) html = '<p class="mut small" style="grid-column:1/-1">— مفيش ملفات بعد — اضغط ＋ ملف جديد أو ⬆ رفع</p>';
+    box.innerHTML = html;
+    renderCount();
+    bindList(box);
+  }
 
-    if (!any) {
-      var e = document.createElement('div');
-      e.className = 'vr-empty';
-      e.style.cssText = 'color:#a199ae;font-size:12px';
-      e.textContent = 'ما فيش ملفات Hawa VBC هنا — اضغط ＋ ملف، أو ارفع ملف فيه // @vr';
-      box.appendChild(e);
+  function bindList(box) {
+    // سحب الملف لمجلد / لبرّه
+    box.querySelectorAll('[data-vr-id]').forEach(function (c) {
+      c.addEventListener('dragstart', function (ev) {
+        try { ev.dataTransfer.setData('text/hawa-vr', JSON.stringify({ id: c.getAttribute('data-vr-id') })); } catch (_) {}
+      });
+    });
+    function dropTo(el, folderId) {
+      el.addEventListener('dragover', function (ev) { ev.preventDefault(); el.classList.add('drag-over'); });
+      el.addEventListener('dragleave', function () { el.classList.remove('drag-over'); });
+      el.addEventListener('drop', function (ev) {
+        ev.preventDefault(); el.classList.remove('drag-over');
+        var pl = null;
+        try { pl = JSON.parse(ev.dataTransfer.getData('text/hawa-vr') || 'null'); } catch (_) {}
+        var f = pl && vrFileById(pl.id);
+        if (!f) return;
+        f.folder = folderId || null;
+        renderScripts(); chgSafe(); engTip('✔ اتنقل');
+      });
     }
+    box.querySelectorAll('[data-vr-fopen]').forEach(function (el) { dropTo(el, el.getAttribute('data-vr-fopen')); });
+    box.querySelectorAll('[data-vr-up]').forEach(function (el) { dropTo(el, el.getAttribute('data-vr-up') || null); });
+
+    box.onclick = async function (ev) {
+      var st = getS();
+      var btn = ev.target.closest('button, .pc-status');
+      if (btn) {
+        ev.stopPropagation();
+        var g = function (a) { return btn.getAttribute(a); };
+        var f;
+        if (btn.hasAttribute('data-vr-ed')) { f = vrFileById(g('data-vr-ed')); if (f) vrEditFile(f); return; }
+        if (btn.hasAttribute('data-vr-par')) { f = vrFileById(g('data-vr-par')); if (f) openFileParams(f); return; }
+        if (btn.hasAttribute('data-vr-link')) { f = vrFileById(g('data-vr-link')); if (f) openLinkStatus(f); return; }
+        if (btn.hasAttribute('data-vr-dlf')) { f = vrFileById(g('data-vr-dlf')); if (f) vrDownloadFile(f); return; }
+        if (btn.hasAttribute('data-vr-call')) {
+          f = vrFileById(g('data-vr-call'));
+          if (!f) return;
+          f.enabled = true;
+          vrAddButtonsFromFile(f, true);
+          pushLayout(); chgSafe(); vrNotify([f]);
+          renderScripts();
+          callPhone();
+          return;
+        }
+        if (btn.hasAttribute('data-vr-tg')) {
+          f = vrFileById(g('data-vr-tg'));
+          if (!f) return;
+          f.enabled = !(f.enabled !== false);
+          if (f.enabled) vrAddButtonsFromFile(f, true);
+          pushLayout(); renderScripts(); chgSafe(); vrNotify([f]);
+          engTip(f.enabled ? '✔ مفعّل: ' + (f.name || f.id) : '⛔ متوقف: ' + (f.name || f.id));
+          return;
+        }
+        if (btn.hasAttribute('data-vr-del')) {
+          f = vrFileById(g('data-vr-del'));
+          if (!f) return;
+          var ui = (typeof HawaUI !== 'undefined') ? HawaUI : null;
+          if (f.folder && ui && ui.choose) {
+            var ch = await ui.choose('الملف «' + (f.name || f.id) + '» جوه مجلد.\nتحذف نهائي ولا تطلّعه من المجلد؟', [
+              { value: 'del', label: '🗑 حذف نهائي', cls: 'hd-danger' },
+              { value: 'out', label: 'إخراجه من المجلد', cls: 'hd-ok' },
+              { value: 'cancel', label: 'إلغاء', cls: 'hd-cancel' }]);
+            if (!ch || ch === 'cancel') return;
+            if (ch === 'out') { f.folder = null; renderScripts(); chgSafe(); engTip('✔ الملف طلع للجذر'); return; }
+          } else if (ui && ui.confirm) {
+            if (!(await ui.confirm('حذف ملف VBC «' + (f.name || f.id) + '»؟'))) return;
+          }
+          vrRemoveFile(f);
+          vrNotify([f]);
+          return;
+        }
+        if (btn.hasAttribute('data-vr-fren')) {
+          var fid = g('data-vr-fren'), fo = st.vrFolders[fid];
+          if (fo) vrAskName('اسم المجلد الجديد', function (nn) {
+            if (vrNameTaken(fo.parent || null, nn, fid)) { engTip('⚠ فيه مجلد بنفس الاسم هنا'); return; }
+            fo.name = String(nn).slice(0, 40); renderScripts(); chgSafe();
+          });
+          return;
+        }
+        if (btn.hasAttribute('data-vr-fdel')) { vrDeleteFolder(g('data-vr-fdel')); return; }
+        return;
+      }
+      var card = ev.target.closest('[data-vr-up],[data-vr-fopen],[data-vr-id]');
+      if (!card) return;
+      if (card.hasAttribute('data-vr-up')) { vrGoto(card.getAttribute('data-vr-up') || null); return; }
+      if (card.hasAttribute('data-vr-fopen')) { vrGoto(card.getAttribute('data-vr-fopen')); return; }
+      var ff = vrFileById(card.getAttribute('data-vr-id'));
+      if (ff) vrEditFile(ff);
+    };
   }
 
   /* ---------- إعدادات البناء: تفعيل القسم + نقل الدراع والتقدم ---------- */
@@ -991,6 +1203,9 @@
             '<h4>أزرار جديدة</h4>' +
             '<button type="button" data-add="circle">＋ زر دائري</button>' +
             '<button type="button" data-add="rect">＋ زر مستطيل</button>' +
+            '<button type="button" data-add-ctl="pad">＋ ماوس باد (حركة حرة)</button>' +
+            '<button type="button" data-add-ctl="joystick">＋ جويستيك</button>' +
+            '<button type="button" data-add-ctl="slider">＋ سلايدر</button>' +
             '<h4>كائنات برمجية (تتحط على الشاشة)</h4>' +
             '<div id="vreObjs"></div>' +
           '</div>' +
@@ -1000,11 +1215,16 @@
             '<div id="vreNone" class="vre-empty">اختار زر من الشاشة عشان تعدّل خصائصه</div>' +
             '<div id="vreForm" hidden>' +
               '<label>النص<input id="vreLbl" maxlength="12"></label>' +
+              '<label>المعرّف (اللي بتكتبه في الكود)<input id="vreId" maxlength="40"></label>' +
               '<label>الشكل<select id="vreShape">' + SHAPE_OPTS + '</select></label>' +
-              '<label>المركز X %<input id="vreX_" type="number" min="0" max="100" step="0.5"></label>' +
-              '<label>المركز Y %<input id="vreY_" type="number" min="0" max="100" step="0.5"></label>' +
-              '<label>العرض %<input id="vreW" type="number" min="2" max="100" step="0.5"></label>' +
-              '<label>الطول %<input id="vreH" type="number" min="2" max="100" step="0.5"></label>' +
+              '<button type="button" id="vreDraw" style="margin:4px 0 8px">✎ ارسم الشكل بنفسك</button>' +
+              '<div id="vreSvgBox"><label>تصميم الزر بالكود (SVG)<textarea id="vreSvg" rows="5" spellcheck="false" placeholder="<svg viewBox=&quot;0 0 100 100&quot;>…</svg>"></textarea></label>' +
+                '<div class="vre-row"><button type="button" id="vreSvgApply">تطبيق التصميم</button><button type="button" id="vreSvgClear">مسح</button></div>' +
+                '<div class="vre-tip">أي شكل أو مسار أو تدرج أو حركة SVG (animate) بيتعرض جوه الزر. الكود بيتنظف من السكربتات.</div></div>' +
+              '<label>المركز X %<input id="vreX_" type="number" min="-30" max="130" step="0.5"></label>' +
+              '<label>المركز Y %<input id="vreY_" type="number" min="-30" max="130" step="0.5"></label>' +
+              '<label>العرض %<input id="vreW" type="number" min="0.5" max="150" step="0.5"></label>' +
+              '<label>الطول %<input id="vreH" type="number" min="0.5" max="150" step="0.5"></label>' +
               '<div id="vreStyle">' +
                 '<h4>تصميم الزر</h4>' +
                 '<label>لون الخلفية<div class="vre-row"><input id="vreBg" type="color" value="#f472b6"><button type="button" id="vreBgR">افتراضي</button></div></label>' +
@@ -1036,9 +1256,31 @@
     ov.querySelectorAll('[data-add]').forEach(function (b) {
       b.addEventListener('click', function () { addBtn(b.getAttribute('data-add')); });
     });
+    ov.querySelectorAll('[data-add-ctl]').forEach(function (b) {
+      b.addEventListener('click', function () { addCtl(b.getAttribute('data-add-ctl')); });
+    });
     scr.addEventListener('pointerdown', function (e) { if (e.target === scr || e.target.classList.contains('vre-grid')) select(null); });
 
     ov.querySelector('#vreLbl').addEventListener('input', function (e) { upd('label', e.target.value); });
+    ov.querySelector('#vreId').addEventListener('change', function (e) { setItemId(e.target.value); });
+    ov.querySelector('#vreDraw').addEventListener('click', openShapeDrawer);
+    ov.querySelector('#vreSvgApply').addEventListener('click', function () {
+      var it = ed.sel ? find(ed.sel) : null;
+      if (!it) return;
+      var v = String(document.getElementById('vreSvg').value || '');
+      if (!v.trim()) { it.svg = ''; renderItems(); return; }
+      var clean = shp() ? shp().sanitizeSvg(v) : '';
+      if (!clean) { engTip('الكود ده مش SVG صالح (لازم يبدأ بـ <svg>)'); return; }
+      it.svg = v.slice(0, 20000);
+      renderItems();
+    });
+    ov.querySelector('#vreSvgClear').addEventListener('click', function () {
+      var it = ed.sel ? find(ed.sel) : null;
+      if (!it) return;
+      it.svg = '';
+      document.getElementById('vreSvg').value = '';
+      renderItems();
+    });
     ov.querySelector('#vreShape').addEventListener('change', function (e) { upd('shape', e.target.value); });
     ov.querySelector('#vreX_').addEventListener('input', function (e) { upd('x', +e.target.value); });
     ov.querySelector('#vreY_').addEventListener('input', function (e) { upd('y', +e.target.value); });
@@ -1104,7 +1346,7 @@
       var temp = /(?:^|\s)temp=(1|true|yes)(?=\s|$)/i.test(rest);
       var label = (/(?:^|\s)label=(.+)$/.exec(rest) || [])[1];
       var kind = String(m[1]).toLowerCase();
-      if (['button', 'joystick', 'slider'].indexOf(kind) < 0) kind = 'button';
+      if (['button', 'joystick', 'slider', 'pad'].indexOf(kind) < 0) kind = 'button';
       out.push({
         type: kind,
         id: String(id).slice(0, 40),
@@ -1151,7 +1393,7 @@
       return;
     }
     decls.forEach(function (x) {
-      var tname = x.d.type === 'joystick' ? 'جويستيك' : x.d.type === 'slider' ? 'سلايدر' : 'زر';
+      var tname = x.d.type === 'joystick' ? 'جويستيك' : x.d.type === 'slider' ? 'سلايدر' : x.d.type === 'pad' ? 'ماوس باد' : 'زر';
       box.appendChild(palRow(
         tname + ' · ' + x.d.label + ' · ' + (x.sc.name || ('ملف ' + x.sc.id)),
         function () { addDecl(x.d, x.sc); },
@@ -1168,6 +1410,7 @@
       type: d.type || 'button', dir: d.dir || 'h' });
     if (d.type === 'joystick') { it.w = 30; it.h = 30 * PHONE_RATIO; }
     if (d.type === 'slider') { if (d.dir === 'v') { it.w = 12; it.h = 40; } else { it.w = 44; it.h = 8; } }
+    if (d.type === 'pad') { it.w = 40; it.h = 30; }
     ed.draft.push(it);
     select(it.id);
     renderItems();
@@ -1196,12 +1439,15 @@
     ed.draft.forEach(function (it) {
       var n = document.createElement('div');
       var isJoy = it.type === 'joystick', isSld = it.type === 'slider';
-      var clip = (isJoy || isSld) ? '' : (shp() ? shp().clipPath(it.shape, it.points) : '');
-      n.className = 'vre-item ' + (it.kind === 'obj' ? 'obj' : 'btn') + (isJoy ? ' joy circle' : isSld ? ' sld' : (it.shape === 'circle' ? ' circle' : '')) + (clip ? ' poly' : '') + (ed.sel === it.id ? ' sel' : '');
+      var isPad = it.type === 'pad';
+      var svgMk = (!isJoy && !isSld && it.svg && shp()) ? shp().sanitizeSvg(it.svg) : '';
+      var clip = (isJoy || isSld || svgMk) ? '' : (shp() ? shp().clipPath(it.shape, it.points) : '');
+      n.className = 'vre-item ' + (it.kind === 'obj' ? 'obj' : 'btn') + (isJoy ? ' joy circle' : isSld ? ' sld' : (it.shape === 'circle' ? ' circle' : '')) + (isPad ? ' pad' : '') + (clip ? ' poly' : '') + (ed.sel === it.id ? ' sel' : '');
       n.dataset.id = it.id;
       if (isJoy) n.innerHTML = '<div class="vre-knob"></div>';
       else if (isSld) n.innerHTML = '<div class="vre-fill' + (it.dir === 'v' ? '' : ' h') + '"></div>';
       else paintStyle(n, it);
+      if (svgMk) { n.classList.add('vsvg'); n.insertAdjacentHTML('afterbegin', svgMk); }
       place(n, it);
       if (it.temp) {
         var tg = document.createElement('div');
@@ -1211,7 +1457,7 @@
         tg.style.top = (it.y + it.h / 2 + 1.5) + '%';
         scr.appendChild(tg);
       }
-      if (isJoy || isSld) {
+      if (isJoy || isSld || isPad) {
         var cap = document.createElement('div');
         cap.className = 'vre-cap';
         cap.textContent = it.label || '';
@@ -1329,7 +1575,7 @@
     if (!src) { engTip('اختار زر الأول عشان تنسخ تصميمه'); return; }
     var n = 0;
     ed.draft.forEach(function (it) {
-      if (it.kind !== 'btn' || it.type === 'joystick' || it.type === 'slider' || it === src) return;
+      if (it.kind !== 'btn' || it.type === 'joystick' || it.type === 'slider' || it.type === 'pad' || it === src) return;
       it.bg = src.bg || ''; it.fg = src.fg || ''; it.image = src.image || ''; it.opacity = cleanOpacity(src.opacity);
       it.shape = src.shape; it.points = src.points || '';
       n++;
@@ -1347,6 +1593,13 @@
     form.hidden = !it;
     if (!it) return;
     document.getElementById('vreLbl').value = it.label;
+    document.getElementById('vreId').value = it.id;
+    document.getElementById('vreId').disabled = (it.kind !== 'btn');
+    document.getElementById('vreDraw').hidden = (it.type === 'joystick' || it.type === 'slider');
+    var sb = document.getElementById('vreSvgBox');
+    if (sb) sb.hidden = (it.type === 'joystick' || it.type === 'slider');
+    var sv = document.getElementById('vreSvg');
+    if (sv && document.activeElement !== sv) sv.value = it.svg || '';
     document.getElementById('vreShape').value = it.shape;
     document.getElementById('vreX_').value = round(it.x);
     document.getElementById('vreY_').value = round(it.y);
@@ -1369,8 +1622,8 @@
     if (!it) return;
     if (key === 'label') it.label = String(val || '').slice(0, 40);
     else if (key === 'shape') { it.shape = shp() ? shp().cleanShape(val) : (val === 'circle' ? 'circle' : 'rect'); it.points = ''; }
-    else if (key === 'x' || key === 'y') it[key] = clamp(val, 0, 100, it[key]);
-    else if (key === 'w' || key === 'h') it[key] = clamp(val, 2, 100, it[key]);
+    else if (key === 'x' || key === 'y') it[key] = clamp(val, -30, 130, it[key]);
+    else if (key === 'w' || key === 'h') it[key] = clamp(val, 0.5, 150, it[key]);
     else if (key === 'bg' || key === 'fg') it[key] = cleanColor(val);
     else if (key === 'op') it.opacity = cleanOpacity(val);
     else if (key === 'image') it.image = cleanImage(val);
@@ -1397,8 +1650,8 @@
     n.addEventListener('pointermove', function (e) {
       if (!ed.drag || ed.drag.mode !== 'move' || ed.drag.id !== id) return;
       var it = find(id), d = ed.drag;
-      it.x = clamp(d.ox + (e.clientX - d.sx) / d.W * 100, 0, 100, it.x);
-      it.y = clamp(d.oy + (e.clientY - d.sy) / d.H * 100, 0, 100, it.y);
+      it.x = clamp(d.ox + (e.clientX - d.sx) / d.W * 100, -30, 130, it.x);
+      it.y = clamp(d.oy + (e.clientY - d.sy) / d.H * 100, -30, 130, it.y);
       place(n, it);
       updateInspector();
     });
@@ -1414,8 +1667,8 @@
     rz.addEventListener('pointermove', function (e) {
       if (!ed.drag || ed.drag.mode !== 'size' || ed.drag.id !== id) return;
       var it = find(id), d = ed.drag;
-      it.w = clamp(d.ow + (e.clientX - d.sx) / d.W * 100, 2, 100, it.w);
-      it.h = clamp(d.oh + (e.clientY - d.sy) / d.H * 100, 2, 100, it.h);
+      it.w = clamp(d.ow + (e.clientX - d.sx) / d.W * 100, 0.5, 150, it.w);
+      it.h = clamp(d.oh + (e.clientY - d.sy) / d.H * 100, 0.5, 150, it.h);
       if (it.type === 'joystick') it.h = it.w * PHONE_RATIO;
       place(n, it);
       updateInspector();
@@ -1425,6 +1678,163 @@
   }
 
   function endDrag() { ed.drag = null; liveSync(); }
+
+  /* ---------- إضافة عناصر تحكم مباشرة من المحرر (من غير ملف كود) ---------- */
+  function freeId(base) {
+    var i = 1, id;
+    do { id = base + i; i++; } while (find(id));
+    return id;
+  }
+  function addCtl(type) {
+    var base = type === 'pad' ? 'mouse' : type === 'joystick' ? 'joy' : 'slider';
+    var label = type === 'pad' ? 'ماوس' : type === 'joystick' ? 'جويستيك' : 'سلايدر';
+    var it = newItem('btn', 'rect', { id: freeId(base), label: label, type: type, dir: 'h' });
+    it.x = 50; it.y = 50;
+    if (type === 'pad') { it.w = 40; it.h = 30; }
+    else if (type === 'joystick') { it.w = 30; it.h = 30 * PHONE_RATIO; }
+    else { it.w = 44; it.h = 8; }
+    ed.draft.push(it);
+    select(it.id);
+    renderItems();
+  }
+  /* تغيير معرّف الزر (اللي بيتكتب في Game.vr.isDown('id') …) */
+  function setItemId(v) {
+    var it = ed.sel ? find(ed.sel) : null;
+    if (!it || it.kind !== 'btn') return;
+    var nid = String(v || '').trim().replace(/\s+/g, '_').slice(0, 40);
+    if (!nid || nid === it.id) { updateInspector(); return; }
+    var dup = ed.draft.some(function (x) { return x !== it && String(x.id) === nid; });
+    if (dup) { engTip('المعرّف ده مستخدم قبل كده'); updateInspector(); return; }
+    it.id = nid;
+    ed.sel = nid;
+    renderItems();
+  }
+
+  /* ---------- رسم شكل حر للزر: نقط على مربع 0..100 بتتمط على حجم الزر ---------- */
+  var drw = null;
+  function drwClamp(v) { return Math.max(0, Math.min(100, v)); }
+  function openShapeDrawer() {
+    var it = ed.sel ? find(ed.sel) : null;
+    if (!it || it.kind !== 'btn') return;
+    var base = (shp() && it.points) ? shp().parsePoints(it.points) : [];
+    if (!base || base.length < 3) {
+      base = (shp() && shp().points(it.shape === 'custom' ? '' : it.shape)) || [[0, 0], [100, 0], [100, 100], [0, 100]];
+    }
+    drw = { id: it.id, pts: base.map(function (p) { return [p[0], p[1]]; }), hist: [], drag: -1, ratio: Math.max(0.2, Math.min(5, it.w / it.h)) };
+    var ov = document.getElementById('vrDrawOv');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'vrDrawOv';
+      ov.hidden = true;
+      ov.innerHTML =
+        '<div id="vrDrawBox" role="dialog" aria-label="رسم شكل الزر">' +
+          '<div class="vd-hd"><b>ارسم شكل الزر</b><span>اضغط على المربع عشان تضيف نقطة · اسحب النقطة عشان تحركها · دبل كليك على نقطة عشان تمسحها</span></div>' +
+          '<div class="vd-stage" id="vdStage"><svg id="vdSvg" viewBox="0 0 100 100" preserveAspectRatio="none"></svg></div>' +
+          '<div class="vd-ft" style="position:relative;z-index:2">' +
+            '<button type="button" id="vdUndo">تراجع</button>' +
+            '<button type="button" id="vdClear">مسح الكل</button>' +
+            '<span class="sp"></span>' +
+            '<button type="button" id="vdCancel">إلغاء</button>' +
+            '<button type="button" id="vdOk" class="pri">تم</button>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(ov);
+      wireShapeDrawer(ov);
+    }
+    var stage = document.getElementById('vdStage');
+    // المقاس بيتحسب بالـJS عشان ما يعتمدش على CSS (ومع الحفاظ على نسبة الزر w:h)
+    var maxW = Math.min(320, Math.floor(window.innerWidth * 0.7)), maxH = Math.floor(window.innerHeight * 0.55);
+    var wPx = maxW, hPx = wPx / drw.ratio;
+    if (hPx > maxH) { hPx = maxH; wPx = hPx * drw.ratio; }
+    stage.style.width = Math.round(wPx) + 'px';
+    stage.style.height = Math.round(hPx) + 'px';
+    ov.hidden = false;
+    drawRefresh();
+  }
+  function closeShapeDrawer() {
+    var ov = document.getElementById('vrDrawOv');
+    if (ov) ov.hidden = true;
+    drw = null;
+  }
+  function drawRefresh() {
+    var svg = document.getElementById('vdSvg');
+    if (!svg || !drw) return;
+    var poly = drw.pts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ');
+    var h = '<polygon points="' + poly + '" fill="rgba(244,114,182,.35)" stroke="#f472b6" stroke-width="1.2" vector-effect="non-scaling-stroke"/>';
+    drw.pts.forEach(function (p, i) {
+      h += '<circle data-i="' + i + '" cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="2.8" fill="#2de2c4" stroke="#0e0c14" stroke-width="0.6" style="cursor:grab"/>';
+    });
+    svg.innerHTML = h;
+  }
+  function drwSnap() {
+    drw.hist.push(drw.pts.map(function (p) { return [p[0], p[1]]; }));
+    if (drw.hist.length > 60) drw.hist.shift();
+  }
+  function svgPoint(svg, e) {
+    var r = svg.getBoundingClientRect();
+    return [drwClamp((e.clientX - r.left) / r.width * 100), drwClamp((e.clientY - r.top) / r.height * 100)];
+  }
+  function wireShapeDrawer(ov) {
+    var svg = ov.querySelector('#vdSvg');
+    svg.addEventListener('pointerdown', function (e) {
+      if (!drw) return;
+      e.preventDefault();
+      var t = e.target;
+      if (t && t.dataset && t.dataset.i != null) {
+        drwSnap();
+        drw.drag = +t.dataset.i;
+      } else if (drw.pts.length < 64) {
+        drwSnap();
+        drw.pts.push(svgPoint(svg, e));
+        drw.drag = drw.pts.length - 1;
+      } else { return; }
+      try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+      drawRefresh();
+    });
+    svg.addEventListener('pointermove', function (e) {
+      if (!drw || drw.drag < 0) return;
+      drw.pts[drw.drag] = svgPoint(svg, e);
+      drawRefresh();
+    });
+    function endD() { if (drw) drw.drag = -1; }
+    svg.addEventListener('pointerup', endD);
+    svg.addEventListener('pointercancel', endD);
+    svg.addEventListener('dblclick', function (e) {
+      if (!drw) return;
+      var t = e.target;
+      if (t && t.dataset && t.dataset.i != null && drw.pts.length > 3) {
+        drwSnap();
+        drw.pts.splice(+t.dataset.i, 1);
+        drw.drag = -1;
+        drawRefresh();
+      }
+    });
+    ov.querySelector('#vdUndo').addEventListener('click', function () {
+      if (!drw || !drw.hist.length) return;
+      drw.pts = drw.hist.pop();
+      drawRefresh();
+    });
+    ov.querySelector('#vdClear').addEventListener('click', function () {
+      if (!drw) return;
+      drwSnap();
+      drw.pts = [];
+      drawRefresh();
+    });
+    ov.querySelector('#vdCancel').addEventListener('click', closeShapeDrawer);
+    ov.addEventListener('click', function (e) { if (e.target === ov) closeShapeDrawer(); });
+    ov.querySelector('#vdOk').addEventListener('click', function () {
+      if (!drw) return;
+      var it = find(drw.id);
+      if (drw.pts.length < 3) { engTip('الشكل محتاج 3 نقط على الأقل'); return; }
+      if (it) {
+        it.points = drw.pts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(';');
+        it.shape = 'custom';
+      }
+      closeShapeDrawer();
+      updateInspector();
+      renderItems();
+    });
+  }
 
   function openEditor() {
     buildEditor();
@@ -1458,6 +1868,11 @@
     renderCount();
   }
 
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest && ev.target.closest('#vrCallPhone');
+    if (b) callPhone(b);
+  });
+
   function paintEditorStatus() {
     var st = document.querySelector('#vrEd .vre-st');
     if (st) {
@@ -1469,7 +1884,10 @@
 
   function renderCount() {
     var c = document.getElementById('vrCount');
-    if (c) c.textContent = vr().items.length + ' عنصر';
+    if (c) {
+      var fl = ensureVrFiles();
+      c.textContent = fl.filter(function (x) { return x.enabled !== false; }).length + ' / ' + fl.length + ' مفعّل';
+    }
   }
 
   function tipSafe(t) { engTip(t); }
@@ -1487,6 +1905,9 @@
       if (t) t.textContent = 'Hawa VBC';
       renderScripts();
       renderCount();
+    }
+    if (st.section === 'vr' && p && !p.hidden) {
+      try { if (vrSig() !== lastSig) renderScripts(); } catch (_) {}
     }
     lastSec = st.section;
   }
@@ -1818,6 +2239,12 @@
       var a = HawaVRBridge.state().axes[String(id)];
       return a ? { x: a.x, y: a.y } : { x: 0, y: 0 };
     },
+    // ماوس باد: حركة الإصبع من آخر قراءة بالبكسل {x,y} (موجب x = يمين، موجب y = تحت). بتتصفّر بعد كل قراءة
+    // اقرأها مرة واحدة في كل فريم من مكان واحد (لو اتقرت من أكتر من مكان الحركة بتتوزع)
+    delta: function (id) {
+      if (!isOn() || !window.HawaVRBridge) return { x: 0, y: 0 };
+      return HawaVRBridge.takeDelta(id);
+    },
     // سلايدر: رقم من 0 لـ 1
     value: function (id) {
       if (!isOn()) return 0;
@@ -1835,6 +2262,59 @@
     items: function () { return vr().items.map(function (i) { return i.id; }); },
     inputs: function () { return vr().items.map(function (i) { return { id: i.id, type: i.type || 'button' }; }); }
   };
+
+  /* ---------- زر «اتصل بالهاتف» داخل نافذة أيقونة المحرك (اللعب الأوفلاين) ----------
+     بيظهر بس لما قسم VBC مفعّل في اللعبة واللعب مش أونلاين (VBC مع الأونلاين مش مدعوم). */
+  function isOnlinePlay() {
+    var st = getS(), e = ENG();
+    try { if (st && st.playNet === 'online') return true; } catch (_) {}
+    try { if (e && e.netOn && e.netOn()) return true; } catch (_) {}
+    return false;
+  }
+  function ensurePlayVrBtn() {
+    var list = document.querySelector('#pProgressMenu .p-prog-list');
+    if (!list) return null;
+    var b = document.getElementById('pVrCall');
+    if (b) return b;
+    b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'pVrCall';
+    b.className = 'pom-item p-prog-vr';
+    b.hidden = true;
+    b.innerHTML = '<span class="ic">\uD83D\uDCF2</span><span>اتصل بالهاتف</span>' +
+      '<span id="pVrCallSt" style="margin-inline-start:auto;font-size:11px;padding:2px 8px;border-radius:999px;' +
+      'background:rgba(252,165,165,.14);color:#fca5a5">غير متصل</span>';
+    var back = document.getElementById('pProgressBack');
+    if (back && back.nextSibling) list.insertBefore(b, back.nextSibling); else list.appendChild(b);
+    return b;
+  }
+  function syncPlayVrBtn() {
+    var b = ensurePlayVrBtn();
+    if (!b) return;
+    var st = getS();
+    var show = !!(st && st.mode === 'play' && vr().enabled && !phoneUi() && !isOnlinePlay() && window.HawaVRBridge);
+    b.hidden = !show;
+    if (!show) return;
+    var on = isOn();
+    var lab = document.getElementById('pVrCallSt');
+    if (lab) {
+      lab.textContent = on ? 'متصل' : 'غير متصل';
+      lab.style.background = on ? 'rgba(159,245,231,.16)' : 'rgba(252,165,165,.14)';
+      lab.style.color = on ? '#9ff5e7' : '#fca5a5';
+    }
+    b.classList.toggle('active', on);
+  }
+  document.addEventListener('click', function (ev) {
+    var t = ev.target && ev.target.closest;
+    if (!t) return;
+    if (ev.target.closest('#pProgressIcon')) { setTimeout(syncPlayVrBtn, 0); return; }
+    var b = ev.target.closest('#pVrCall');
+    if (!b) return;
+    callPhone(b);
+    setTimeout(syncPlayVrBtn, 300);
+  }, true);
+  window.addEventListener('hawa-vr-change', syncPlayVrBtn);
+  setInterval(syncPlayVrBtn, 500);
 
   /* ---------- التشغيل ---------- */
   function init() {

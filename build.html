@@ -108,8 +108,8 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
       <button data-sec="objects" class="on"><span data-ic="objects"></span>الكائنات</button>
       <button data-sec="prog"><span data-ic="prog"></span>البرمجة</button>
       <button data-sec="sobj"><span data-ic="sobj"></span>الكائنات البرمجية</button>
-      <button data-sec="video" id="secVideo" class="sec-video-gold" title="Hawa Video — المشاهد والكات سين والـ HUD"><span class="sec-video-ico" data-ic="film"></span>Hawa Video</button>
-      <button data-sec="chars" id="secChars" class="sec-chars-gold" title="صانع الشخصيات — Hawa Character Studio"><span data-ic="chars"></span>صانع الشخصيات</button>
+      <button data-sec="video" id="secVideo" title="Hawa Video — المشاهد والكات سين والـ HUD"><span data-ic="film"></span>Hawa Video</button>
+      <button data-sec="chars" id="secChars" title="صانع الشخصيات — Hawa Character Studio"><span data-ic="chars"></span>صانع الشخصيات</button>
       <button data-sec="progress" id="secProgress"><span data-ic="save"></span>تقدم</button>
     </nav>
 
@@ -166,8 +166,8 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
       <button type="button" data-sec="objects" class="on"><span data-ic="objects"></span>الكائنات</button>
       <button type="button" data-sec="prog"><span data-ic="prog"></span>البرمجة</button>
       <button type="button" data-sec="sobj"><span data-ic="sobj"></span>برمجي</button>
-      <button type="button" data-sec="video" class="sec-video-gold"><span class="sec-video-ico" data-ic="film"></span>Editor</button>
-      <button type="button" data-sec="chars" class="sec-chars-gold"><span data-ic="chars"></span>شخصيات</button>
+      <button type="button" data-sec="video"><span data-ic="film"></span>Editor</button>
+      <button type="button" data-sec="chars"><span data-ic="chars"></span>شخصيات</button>
       <button type="button" data-sec="progress" id="dockSecProgress"><span data-ic="save"></span>تقدم</button>
     </div>
 
@@ -528,7 +528,7 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
       </div>
       <div class="mf-tools">
         <input type="search" id="mfSearch" placeholder="بحث بالاسم…" autocomplete="off">
-        <label class="media-btn mf-up">⬆ رفع<input type="file" id="mfUpload" multiple accept="image/*,audio/*,video/*,.pdf,application/pdf,.json,.hawa-scene.json,.hawa-anim.json,.txt,.js,.hawa,application/json,text/plain,*/*" hidden></label>
+        <label class="media-btn mf-up">⬆ رفع<input type="file" id="mfUpload" multiple hidden></label>
         <button type="button" id="mfNewFolder" class="media-btn mf-newdir" hidden>＋ مجلد</button>
         <button type="button" id="mfEnterBtn" class="media-btn" hidden>➕ ادخال</button>
       </div>
@@ -613,9 +613,12 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
 <script src="hawa-video-store.js"></script>
 <script src="hawa-net-config.js"></script>
 <script src="hawa-joints.js"></script>
+<script src="hawa-doc-readers.js"></script>
+<script src="hawa-doc-viewer.js"></script>
 <script src="engine.js"></script>
 <script src="hawa-video.js"></script>
 <script src="hawa-char-source.js"></script>
+<script src="hawa-chars-extra.js"></script>
 <script src="hawa-chars.js"></script>
 <script src="hawa-char-auto.js"></script>
 <script src="hawa-char-studio.js"></script>
@@ -698,6 +701,35 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')m.removeAttr
     secs.scrollLeft += e.deltaY;
     e.preventDefault();
   }, { passive: false });
+})();
+</script>
+<script>
+/* v2.89.86: أشرطة الأزرار العلوية تثبت على آخر سكرول (حتى بعد الريفريش) */
+(function () {
+  ['bar', 'secs', 'mSecs', 'mBar'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    var key = 'hawa.scroll.' + id, touched = 0, held = false, saved = null;
+    try { var v = localStorage.getItem(key); if (v !== null) saved = +v; } catch (_) {}
+    function mark() { touched = Date.now(); }
+    function restore() {
+      if (saved === null || held || !el.clientWidth || Date.now() - touched < 600) return;
+      if (Math.abs(el.scrollLeft - saved) > 1) el.scrollLeft = saved;
+    }
+    el.addEventListener('pointerdown', function () { held = true; mark(); }, true);
+    window.addEventListener('pointerup', function () { if (held) { held = false; mark(); } }, true);
+    window.addEventListener('pointercancel', function () { if (held) { held = false; mark(); } }, true);
+    ['wheel', 'touchstart', 'touchmove', 'touchend'].forEach(function (n) { el.addEventListener(n, mark, { capture: true, passive: true }); });
+    el.addEventListener('scroll', function () {
+      if (!el.clientWidth || (!held && Date.now() - touched > 1200)) return;
+      touched = Date.now(); saved = el.scrollLeft;
+      try { localStorage.setItem(key, String(saved)); } catch (_) {}
+    }, { passive: true });
+    document.addEventListener('click', function () { setTimeout(restore, 700); }, true);
+    window.addEventListener('resize', function () { setTimeout(restore, 100); });
+    window.addEventListener('load', function () { [0, 300, 1200].forEach(function (t) { setTimeout(restore, t); }); });
+    if (window.ResizeObserver) new ResizeObserver(restore).observe(el);
+  });
 })();
 </script>
 </body>

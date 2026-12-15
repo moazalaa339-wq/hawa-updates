@@ -11,7 +11,7 @@ const REQUIRED = [
   'main.js', 'hawa-server.js', 'preload.js', 'preload-exit.js', 'exit-confirm.html',
   'index.html', 'mode-select.html', 'splash.html', 'my-games.html', 'projects.html', 'store.html',
   'build.html', 'play.html', 'game.html', 'play-mode.html',
-  'engine.js', 'play-runtime.js', 'style.css', 'three.min.js', 'peerjs.min.js', 'jszip.min.js',
+  'engine.js', 'play-runtime.js', 'style.css', 'three.min.js', 'peerjs.min.js', 'jszip.min.js', 'hawa-doc-readers.js', 'hawa-doc-viewer.js', 'hawa-pdf.min.js', 'hawa-pdf.worker.min.js', 'hawa-mammoth.min.js',
   'hawa-dir.js', 'hawa-fx.js', 'hawa-theme.css', 'hawa-vr-bridge.js', 'hawa-vr-editor.js',
   'vr-controller.html', 'vr-shapes.js', 'version.js',
   'favicon.ico', 'favicon.png', 'logo.png'

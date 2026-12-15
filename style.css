@@ -135,7 +135,7 @@ kbd{font:600 10px/1 Consolas,monospace;direction:ltr;display:inline-block;paddin
 #grid .g span{font-size:22px;line-height:1.2}
 
 /* ---- بطاقات الملفات (برمجة + كائنات برمجية) — صف بحد أقصى 3 ---- */
-#pList,#sList,#prList{
+#pList,#sList,#prList,#vrList{
   display:grid;
   grid-template-columns:repeat(3,minmax(0,1fr)) !important;
   gap:10px;
@@ -565,7 +565,7 @@ body.is-mobile:not(.play-on) #mBuildHint{display:block}
   body.is-mobile #stat{font-size:9px;bottom:calc(52px + var(--m-safe-b));left:6px}
   body.is-mobile #crosshair{font-size:16px}
 
-  body.is-mobile #pList,body.is-mobile #sList{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  body.is-mobile #pList,body.is-mobile #sList,body.is-mobile #vrList{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
   body.is-mobile .pcard{padding:5px 4px}.pcard .nm{font-size:9px}
   body.is-mobile #grid .g{grid-template-columns:repeat(3,1fr);gap:4px}
   body.is-mobile #grid .g button{min-height:48px;padding:6px 3px;font-size:10px}
@@ -2444,22 +2444,22 @@ body:not(.is-mobile).noside #side{opacity:0;transform:translateX(28px) scale(.98
 /* ===== مجلدات البرمجة والكائنات البرمجية (زي ملفاتي) ===== */
 .sf-crumb{padding:6px 2px 8px;font-size:12.5px;gap:6px}
 .sf-crumb button{padding:4px 8px;border-radius:8px}
-#pList .pcard.sf-folder,#sList .pcard.sf-folder{
+#pList .pcard.sf-folder,#sList .pcard.sf-folder,#vrList .pcard.sf-folder{
   background:linear-gradient(180deg,rgba(34,197,94,.22),rgba(34,197,94,.1))!important;
   border-color:rgba(34,197,94,.55)!important;
   cursor:pointer;
 }
-#pList .pcard.sf-folder:hover,#sList .pcard.sf-folder:hover{
+#pList .pcard.sf-folder:hover,#sList .pcard.sf-folder:hover,#vrList .pcard.sf-folder:hover{
   background:linear-gradient(180deg,rgba(34,197,94,.32),rgba(34,197,94,.16))!important;
   box-shadow:0 4px 16px rgba(34,197,94,.2);
 }
-#pList .pcard.sf-up,#sList .pcard.sf-up{
+#pList .pcard.sf-up,#sList .pcard.sf-up,#vrList .pcard.sf-up{
   opacity:.9;cursor:pointer;
   background:rgba(255,255,255,.04);
   border-style:dashed;
 }
-#pList .pcard.sf-folder .pc-ico,#sList .pcard.sf-folder .pc-ico{font-size:26px}
-#pList .pcard.drag-over,#sList .pcard.drag-over{
+#pList .pcard.sf-folder .pc-ico,#sList .pcard.sf-folder .pc-ico,#vrList .pcard.sf-folder .pc-ico{font-size:26px}
+#pList .pcard.drag-over,#sList .pcard.drag-over,#vrList .pcard.drag-over{
   outline:2px dashed rgba(255,214,150,.85);outline-offset:-3px;
   background:rgba(255,214,150,.12)!important;
 }
@@ -7127,28 +7127,6 @@ body.is-mobile #buildSetPanel .bs-mobonly{display:block;margin-top:12px}
 #buildSetPanel .bs-seg-hint{margin-top:6px;font-size:11px;color:#8a8498;line-height:1.45}
 
 
-/* زر Hawa Video — ذهبي بإطار المحرك */
-#secs [data-sec="video"],
-#mSecs [data-sec="video"],
-.sec-video-gold {
-  color: var(--gold, #ffbe3d) !important;
-  border: 1px solid rgba(255,190,61,.45) !important;
-  background: linear-gradient(165deg, rgba(255,190,61,.16), rgba(255,190,61,.06)) !important;
-  box-shadow: 0 0 0 1px rgba(255,190,61,.12), inset 0 1px 0 rgba(255,255,255,.06);
-  border-radius: 10px !important;
-  font-weight: 800 !important;
-}
-#secs [data-sec="video"].on,
-#mSecs [data-sec="video"].on,
-.sec-video-gold.on {
-  background: linear-gradient(165deg, rgba(255,190,61,.28), rgba(255,190,61,.12)) !important;
-  border-color: rgba(255,190,61,.75) !important;
-  color: #ffe6a3 !important;
-  box-shadow: 0 0 14px rgba(255,190,61,.25);
-}
-.sec-video-ico {
-  filter: drop-shadow(0 0 4px rgba(255,190,61,.55));
-}
 /* زر الاتصال 🔗 على كروت الملفات */
 .pc-act-link {
   display: inline-flex !important;
@@ -7173,3 +7151,70 @@ body.is-mobile #buildSetPanel .bs-mobonly{display:block;margin-top:12px}
 
 /* v2.89.72: زر الاتصال/الحالة 🔗 ممنوع يظهر على كروت الملفات في أي قسم (موبايل/كمبيوتر) */
 .pcard .pc-act-link, .pc-act-link { display: none !important; }
+
+/* ===== v2.89.82: قائمة عناوين الأقسام على يمين نافذة البارامترات (الضغط = سكرول للقسم) ===== */
+.psec-row{display:flex;flex-direction:row;align-items:stretch;gap:8px;flex:1 1 auto;min-height:0;min-width:0;overflow:hidden}
+.psec-row>.scr-param-body,.psec-row>.param-body{flex:1 1 auto;min-width:0;min-height:0}
+.psec-nav{
+  flex:0 0 180px;max-width:180px;display:flex;flex-direction:column;gap:7px;
+  min-height:0;overflow:hidden;padding:10px 8px;
+  border-inline-start:1px solid rgba(45,226,196,.18);background:rgba(0,0,0,.18);
+}
+.psec-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;color:#e8fff9;font-size:13px}
+.psec-count{font-size:11px;color:#8ff0dc;background:rgba(45,226,196,.14);border-radius:20px;padding:1px 8px}
+.psec-nav .psec-q{flex:0 0 auto;width:100%;box-sizing:border-box;min-width:0;padding:7px 9px;border-radius:9px;border:1px solid rgba(45,226,196,.3);background:#0d0b15;color:#fff;font:600 12px inherit;outline:0}
+.psec-nav .psec-q:focus{border-color:rgba(45,226,196,.8)}
+.psec-list{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:5px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:rgba(45,226,196,.4) transparent}
+.psec-list button{
+  flex:0 0 auto;width:100%;text-align:right;direction:rtl;
+  border:1px solid rgba(45,226,196,.22);background:rgba(45,226,196,.06);color:#c8fff4;
+  border-radius:9px;padding:7px 8px;font-weight:700;font-size:12px;line-height:1.35;font-family:inherit;cursor:pointer;
+  white-space:normal;overflow-wrap:anywhere;
+}
+.psec-list button[hidden]{display:none}
+.psec-list button.lg{font-size:13px;border-color:rgba(45,226,196,.5);background:rgba(45,226,196,.14)}
+.psec-list button:hover,.psec-list button.on{background:rgba(45,226,196,.28);color:#fff;border-color:rgba(45,226,196,.75)}
+.psec-empty{font-size:11px;color:#8a8498;text-align:center}
+.scr-param-box:has(.psec-nav){width:min(720px,96vw);max-width:96vw;height:min(80vh,680px)}
+.param-panel:has(.psec-nav){width:min(520px,94vw);max-width:94vw}
+@media (max-width:520px){
+  .psec-nav{flex-basis:112px;max-width:112px;padding:8px 5px}
+  .psec-list button{font-size:11px;padding:6px}
+}
+
+
+/* ===== قسم Hawa VBC — نفس شكل باقي الأقسام ===== */
+#vrP .row{flex-wrap:wrap;gap:6px}
+#vrList .pcard{min-height:128px}
+#vrList .pcard .pc-btns{margin-top:2px}
+#vrList .pcard .pc-btns button{height:24px;flex:0 0 auto;padding:0 8px}
+#vrList .pcard .vr-badges{font-size:10px;color:#a9a3bd;display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+#vrList .pcard .vr-badges b{color:#e9e2ff;font-weight:800}
+#vrP .vr-conn{border:1px solid rgba(255,214,150,.18);border-radius:12px;padding:8px;margin:8px 0;background:rgba(255,255,255,.03)}
+#vrP .vr-conn .vr-big{margin-bottom:8px}
+#vrP .vr-conn .vr-row{margin-bottom:6px}
+#vrP .vr-conn .vr-row:last-child{margin-bottom:0}
+#vrP .vr-conn button.calling{opacity:.75;pointer-events:none}
+#vrLinkOv{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10060;display:flex;align-items:center;justify-content:center;padding:14px}
+#vrLinkOv[hidden]{display:none}
+#vrLinkOv .vl-box{width:min(520px,100%);max-height:86vh;display:flex;flex-direction:column;gap:8px;background:#15131e;border:1px solid #3a3450;border-radius:14px;padding:12px;direction:rtl}
+#vrLinkOv .vl-hd{display:flex;align-items:center;justify-content:space-between;font-weight:800;font-size:14px}
+#vrLinkOv .vl-list{overflow:auto;display:flex;flex-direction:column;gap:6px;min-height:80px}
+#vrLinkOv .vl-sec{font-size:11px;color:#a9a3bd;margin-top:4px}
+#vrLinkOv .vl-row{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);cursor:pointer}
+#vrLinkOv .vl-row.on{background:rgba(124,58,237,.22);border-color:rgba(196,181,253,.7)}
+#vrLinkOv .vl-row input{width:16px;height:16px}
+#vrLinkOv .vl-row .nm{flex:1;font-size:13px;font-weight:700;min-width:0;overflow-wrap:anywhere}
+#vrLinkOv .vl-tip{font-size:11px;color:#a9a3bd;line-height:1.6}
+
+/* ===== v2.89.93: تحديد كائنات متعدد (type:'objects') — مربعات تشيك بوكس + بحث ===== */
+.objpick-mft{display:none}
+.objpick-ov.is-multi .objpick-mft{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.objpick-ov.is-multi [data-objpick-none]{display:none}
+.objpick-cb{font-size:18px;line-height:1;width:22px;flex:0 0 22px;text-align:center;color:#9b93ad}
+.objpick-item.is-checked{background:rgba(124,92,255,.16);border-color:rgba(167,139,250,.55)}
+.objpick-item.is-checked .objpick-cb{color:#a78bfa}
+.objpick-mini{background:rgba(255,255,255,.07);color:inherit;border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:7px 10px;font:inherit;font-size:12px;cursor:pointer;min-height:34px}
+.objpick-mini:hover{background:rgba(255,255,255,.13)}
+.objpick-done{margin-inline-start:auto;background:linear-gradient(180deg,#8b5cf6,#6d44e0);color:#fff;border:0;border-radius:10px;padding:8px 18px;font:inherit;font-weight:800;cursor:pointer;min-height:38px}
+@media (max-width:720px){.objpick-item{min-height:46px}.objpick-cb{font-size:22px}}

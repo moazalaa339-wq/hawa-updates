@@ -193,6 +193,11 @@
     { id: "engineer", name: "المهندس خالد", tag: "بناء", mods: {"jacket": "#facc15", "pants": "#374151", "shirt": "#f8fafc", "noTie": true, "hair": "#1c1917", "glasses": true, "skin": "#d9a273", "skinD": "#c48a5a"}, acc: ["helmet:#facc15", "pouch"] },
     { id: "doctorf", name: "الطبيبة هبة", tag: "طب", mods: {"jacket": "#f8fafc", "pants": "#0f766e", "shirt": "#99f6e4", "noTie": true, "hairStyle": "long", "hair": "#3b2a1a", "skin": "#f5c08f", "skinD": "#e0a070"}, acc: ["ponytail"] }
   ];
+  PRESETS.push.apply(PRESETS, window.HAWA_EXTRA_PRESETS || []);
+  const CATS = [['main', 'شخصيات المحرك الرئيسية'], ['hero', 'الشخصيات الخارقة'], ['animal', 'الحيوانات']];
+  const ANIMS = [['idle', 'وقوف', '🧍'], ['walk', 'مشي', '🚶'], ['run', 'جري', '🏃'], ['jump', 'قفز', '🦘'], ['sit', 'قعدة', '🪑']];
+  let cat = 'main', animState = 'idle', clock = 0;
+  const X = () => window.HawaCharsExtra;
   function fullCfg(p) { return Object.assign({}, baseDef(), p.mods || {}); }
 
   let rootEl = null, stage = null, active = false, selId = PRESETS[0].id, raf = 0, yaw = 0.35, drag = null;
@@ -243,13 +248,16 @@
     if (!stage) initStage(); if (!stage) return;
     disposeRig(stage.rig); stage.rig = null;
     const B = bridge();
-    if (B && B.makeRigWith) {
+    if (p.animal) {
+      stage.rig = X().animal(T, p.animal); stage.charRoot.add(stage.rig.root);
+    } else if (B && B.makeRigWith) {
       try {
         const rig = B.makeRigWith(fullCfg(p));
         stage.charRoot.add(rig.root);
         rig.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
         const J = n => { try { return B.findJoint(rig, n); } catch (_) { return null; } };
         (p.acc || []).forEach(k => { try { HC_ACC(T, J, k); } catch (e) { console.warn('[HawaChars] acc', k, e); } });
+        if (p.hero) X().hero(T, rig, p.hero);
         stage.rig = rig;
       } catch (e) { console.warn('[HawaChars] rig', e); }
     }
@@ -275,7 +283,14 @@
     const dt = Math.min(0.05, (now - (stage.last || now)) / 1000); stage.last = now;
     if (stage.rig) {
       stage.rig.root.rotation.y = yaw;
-      try { bridge().animRig(stage.rig, dt, IDLE); } catch (_) {}
+      try {
+        clock += dt;
+        if (stage.rig.anim) stage.rig.anim(dt, animState);
+        else {
+          const run = animState === 'run', mov = run || animState === 'walk', air = animState === 'jump', v = run ? 6 : mov ? 2.4 : 0;
+          bridge().animRig(stage.rig, dt, Object.assign({}, IDLE, { moving: mov, run: run, air: air, hv: v, sf: Math.min(1, v / 5.5), ph: clock * (2.2 + v * 0.35), vy: air ? Math.cos(clock * 4) * 3 : 0 }));
+        }
+      } catch (_) {}
     }
     if (stage.platform) stage.platform.rotation.y += dt * 0.15;
     stage.renderer.render(stage.scene, stage.camera);
@@ -312,13 +327,20 @@
 
   function headPicture(p) {
     const B = bridge();
-    if (!B || !B.makeRigWith || !ensureHeadRenderer()) return '';
+    if (!ensureHeadRenderer() || (!p.animal && (!B || !B.makeRigWith))) return '';
     let rig = null;
     try {
+      if (p.animal) {
+        rig = X().animal(T, p.animal); headS.add(rig.root); rig.root.updateMatrixWorld(true);
+        const box = new T.Box3().setFromObject(rig.root), c = box.getCenter(new T.Vector3()), d = box.getSize(new T.Vector3()).length() * 2.4;
+        headC.position.set(c.x + d * 0.5, c.y + d * 0.15, c.z + d * 0.85); headC.lookAt(c);
+        headR.render(headS, headC); return headR.domElement.toDataURL('image/png');
+      }
       rig = B.makeRigWith(fullCfg(p));
       try { B.rigNeutral(rig); } catch (_) {}
       const J = n => { try { return B.findJoint(rig, n); } catch (_) { return null; } };
       (p.acc || []).forEach(k => { try { HC_ACC(T, J, k); } catch (_) {} });
+      if (p.hero) X().hero(T, rig, p.hero);
       headS.add(rig.root);
       rig.root.updateMatrixWorld(true);
       const hj = J('head'), hp = new T.Vector3();
@@ -364,7 +386,21 @@
 
   function renderList() {
     const box = document.getElementById('hcList'); if (!box) return;
-    box.innerHTML = PRESETS.map(p => {
+    let bar = document.getElementById('hcTabs');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'hcTabs'; box.parentNode.insertBefore(bar, box); }
+    const chips = (list, on, key) => '<div class="hc-chips">' + list.map(c => '<button type="button" data-' + key + '="' + c[0] + '" class="' + (c[0] === on ? 'on' : '') + '">' + c[1] + '</button>').join('') + '</div>';
+    const animal = (PRESETS.find(x => x.id === selId) || {}).animal;
+    bar.innerHTML = chips(CATS, cat, 'cat');
+    bar.querySelectorAll('[data-cat]').forEach(b => { b.onclick = () => { cat = b.dataset.cat; animState = 'idle'; setCharacter(PRESETS.find(p => (p.cat || 'main') === cat).id); renderList(); }; });
+    /* أزرار الحركات: على يمين المسرح (زي استوديو الإنشاء) */
+    const am = document.getElementById('hcAnim');
+    if (am) {
+      const list = animal ? ANIMS : ANIMS.slice(0, 4);
+      if (!list.some(a => a[0] === animState)) animState = 'idle';
+      am.innerHTML = list.map(a => '<button type="button" data-anim="' + a[0] + '" class="' + (a[0] === animState ? 'on' : '') + '" title="' + a[1] + '"><i>' + a[2] + '</i><span>' + a[1] + '</span></button>').join('');
+      am.querySelectorAll('[data-anim]').forEach(b => { b.onclick = () => { animState = b.dataset.anim; am.querySelectorAll('[data-anim]').forEach(x => x.classList.toggle('on', x === b)); }; });
+    }
+    box.innerHTML = PRESETS.filter(p => (p.cat || 'main') === cat).map(p => {
       const url = headCache.get(p.id);
       const ico = url ? ('<img alt="" src="' + url + '">') : '';
       return '<button type="button" class="hc-card' + (p.id === selId ? ' on' : '') + '" data-id="' + p.id + '" title="' + esc(p.name) + '">'
@@ -377,6 +413,28 @@
 
   /* ===== توليد ملف البرمجة: شخصية المحرك بالتفصيل + التعديل ===== */
   function genScriptCode(p, fileName) {
+    if (p.animal) return [
+      '// اللاعب يبقى «' + p.name + '» وقت الاختبار — من صانع الشخصيات   @char ' + p.id + '   ملف: ' + fileName,
+      X().animal.toString(),
+      'let A = null, host = null, prev = null, hv = 0;',
+      'Game.onUpdate(function (dt) {',
+      '  dt = Math.min(dt || 0.016, 0.05);',
+      '  let pelvis = null; try { pelvis = Game.player.getJoint("pelvis"); } catch (e) {}',
+      '  if (!pelvis || !pelvis.parent) return;',
+      '  const T = Game.THREE || window.THREE;',
+      '  if (host !== pelvis.parent) {',
+      '    if (A && A.root.parent) A.root.parent.remove(A.root);',
+      '    host = pelvis.parent; A = hawaAnimal(T, ' + JSON.stringify(p.animal) + ');',
+      '    A.root.scale.divideScalar(host.scale.x || 1); host.add(A.root); prev = null;',
+      '  }',
+      '  pelvis.visible = false;',
+      '  const w = new T.Vector3(); host.getWorldPosition(w);',
+      '  let vy = 0;',
+      '  if (prev) { vy = (w.y - prev.y) / dt; hv += (Math.hypot(w.x - prev.x, w.z - prev.z) / dt - hv) * Math.min(1, dt * 8); }',
+      '  prev = w;',
+      '  A.anim(dt, Math.abs(vy) > 1.5 ? "jump" : hv > 4 ? "run" : hv > 0.3 ? "walk" : "idle");',
+      '});', ''
+    ].join('\n');
     const cfg = fullCfg(p), mods = p.mods || {}, diffKeys = Object.keys(mods);
     const SRC = window.HAWA_CHAR_SRC || {};
     const PSC = (bridge() && bridge().PSC && bridge().PSC()) || 1.2;
@@ -464,6 +522,7 @@ accSrc,
 'function buildAcc() {',
 '  clearAcc();',
 '  const J = function (n) { try { return Game.player.getJoint(n); } catch (e) { return null; } };',
+p.hero ? '  ' + X().hero.toString() + '\n  if (J("chest")) hawaHero(Game.THREE || window.THREE, { chest: J("chest"), waist: J("spine"), pelvis: J("pelvis"), head: J("head"), AL: { sh: J("lArm"), el: J("lForearm"), wr: J("lWrist") }, AR: { sh: J("rArm"), el: J("rForearm"), wr: J("rWrist") }, L: { hip: J("lLeg"), knee: J("lShin"), ankle: J("lFoot") }, R: { hip: J("rLeg"), knee: J("rShin"), ankle: J("rFoot") } }, ' + JSON.stringify(p.hero) + ');' : '',
 '  accList().forEach(function (k) { try { _objs = _objs.concat(hcAcc(Game.THREE || window.THREE, J, k)); } catch (e) { console.warn("acc", k, e); } });',
 '}',
 '',
@@ -528,6 +587,27 @@ accSrc,
   /* ملف كائن برمجي للشخصية الجاهزة: الشخصية الأصلية كاملة + التعديلات + الإكسسوارات على root
      — بتتحط في العالم وتتمشى/تجري حسب حركة الكائن، والبارامترات كلها ظاهرة وتتعدّل مباشرة */
   function genSobjCode(p, fileName) {
+    if (p.animal) return [
+      '// حيوان كرتوني «' + p.name + '» — CH.state: idle / walk / run / jump / sit (null = تلقائي مع الحركة)',
+      '(function (Game, root) {',
+      'const T = Game.THREE || window.THREE;',
+      X().animal.toString(),
+      'const A = hawaAnimal(T, ' + JSON.stringify(p.animal) + '); root.add(A.root);',
+      'const CH = root.userData.hawaCharacter = { rig: A, state: null };',
+      'if (root.userData.body) root.userData.body.visible = false;',
+      'try { if (Game.rebuildSolid) Game.rebuildSolid(); } catch (e) {}',
+      'let prev = null, hv = 0;',
+      'Game.onUpdate(function (dt) {',
+      '  dt = Math.min(dt || 0.016, 0.05);',
+      '  if (root.userData.body) root.userData.body.visible = false;',
+      '  const w = new T.Vector3(); root.getWorldPosition(w);',
+      '  if (prev) hv += (Math.hypot(w.x - prev.x, w.z - prev.z) / Math.max(dt, 1e-4) - hv) * Math.min(1, dt * 8);',
+      '  prev = w;',
+      '  A.anim(dt, CH.state || (hv > 4 ? "run" : hv > 0.3 ? "walk" : "idle"));',
+      '});',
+      'root.userData.__bqCleanup = function () { root.remove(A.root); };',
+      '})(Game, root);', ''
+    ].join('\n');
     const cfg = fullCfg(p), SRC = window.HAWA_CHAR_SRC || {};
     const prm = [];
     [['skin', 'لون البشرة'], ['skinD', 'لون البشرة الغامق'], ['hair', 'لون الشعر'], ['iris', 'لون العين'], ['shirt', 'لون القميص'], ['jacket', 'لون الجاكيت'], ['pants', 'لون البنطلون'], ['tie', 'لون الكرافتة'], ['shoes', 'لون الجزمة'], ['belt', 'لون الحزام']]
@@ -556,6 +636,7 @@ accSrc,
       String(SRC.playerDef || ('const PLAYER_DEF = ' + JSON.stringify(baseDef()) + ';')),
       String(SRC.rig || ''),
       accSrc,
+      p.hero ? X().hero.toString() : '',
       'function rigJoint(rig, n) { const m = { head: rig.head, neck: rig.neck, chest: rig.chest, waist: rig.waist, pelvis: rig.pelvis, lArm: rig.AL.sh, rArm: rig.AR.sh, lForearm: rig.AL.el, rForearm: rig.AR.el, lWrist: rig.AL.wr, rWrist: rig.AR.wr }; return m[n] || null; }',
       'function P() { return Game.params || {}; }',
       'function cfgNow() { const p = P(), c = Object.assign({}, PLAYER_DEF, MODS);',
@@ -569,6 +650,7 @@ accSrc,
       'function build() {',
       '  if (CH.rig) { try { root.remove(CH.rig.root); } catch (e) {} }',
       '  const c = cfgNow(); CH.C = hawaOriginalCharacter(T, c); CH.rig = CH.C.makeManRig(); root.add(CH.rig.root); CH.objs = [];',
+      p.hero ? '  hawaHero(T, CH.rig, ' + JSON.stringify(p.hero) + ');' : '',
       '  CH.rig.root.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });',
       '  String(P().accessories || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (k) { try { CH.objs = CH.objs.concat(hcAcc(T, function (n) { return rigJoint(CH.rig, n); }, k)); } catch (e) { console.warn("acc", k, e); } });',
       '  /* v2.89.75: المكعب الاحتياطي يتخفى، والتصادم يتحسب على الشكل الحقيقي */',
@@ -636,6 +718,7 @@ accSrc,
       + '</header>'
       + '<div class="hc-body">'
       + '<section class="hc-stage-wrap"><canvas id="hcCv"></canvas>'
+      + '<div class="hc-anim" id="hcAnim" role="group" aria-label="الحركات"></div>'
       + '<div class="hc-stage-hint">اسحب لتدوير الشخصية · اختار شخصية من القائمة</div></section>'
       + '<aside class="hc-side"><div class="hc-side-hd"><h3>👤 الشخصيات الجاهزة</h3>'
       + '<button type="button" class="hc-edit-btn" id="hcEditBtn">✦ استوديو الإنشاء</button></div>'

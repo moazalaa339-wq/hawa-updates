@@ -511,7 +511,7 @@ onStart(self,game) onUpdate(self,game,dt) onTouch(self,game,dt)  (قديم — �
 self: name,props,mesh,position,rotation,scale,hide,show,hideBody,dist
 قاعدة الاختيار (إلزامية): الضغط في البناء بيحدد الكائن بس لو الضغط على شيء مرئي فعلاً. ممنوع تسيب صندوق مخفي أو شفاف بيغطي الكائن (زي مكعب تقريبي) لأنه بيحدد الهوا. أي جزء هوا (دايرة مروحة شفافة، هالة، ظل) لازم يتعلّم: mesh.userData.noPick = true و mesh.raycast = function(){} ، والشكل الحقيقي بس هو اللي يتلمس. الفراغ بين الأجزاء لازم يفضل فراغ.
 game: THREE,scene,camera,time,score,addScore,say,respawn,key,setKey,forcePlayerInput,find,player,coords,setHud,setPlayerLimb,touch
-⚠ صيغة Game.defineParams: كل عنصر {key:'speed',label:'السرعة (م/ث)',type:'number'|'color'|'boolean'|'vec3'|'text'|'key'|'object',value:5,min:0,max:20,step:0.5} — الحقل اسمه value (مش default). type:'object' = اختيار كائن من المشهد بنافذة بحث (القيمة اسم الكائن — اقرأه بـ Game.find(P.key)، ومتكتبش الاسم يدوي).
+⚠ صيغة Game.defineParams: كل عنصر {key:'speed',label:'السرعة (م/ث)',type:'number'|'color'|'boolean'|'vec3'|'text'|'key'|'object',value:5,min:0,max:20,step:0.5} — الحقل اسمه value (مش default). type:'object' = اختيار كائن أو مجموعة من المشهد بنافذة بحث، و type:'group' = مجموعات بس (اقرأ القيمة بـ Game.find(P.key) ومتكتبش الاسم يدوي). type:'objects' = تحديد عدة كائنات من بارامتر واحد: المستخدم يضغط عليه فتفتح نافذة «حدد الكائنات» فيها مربع تشيك بوكس جمب كل كائن + محرك بحث (+ تحديد المعروض/مسح الكل)، والقيمة نص JSON فيه الأسماء — متقراهاش يدوي: استخدم Game.findAll(P.key) → مصفوفة كائنات (كل واحد زي Game.find) أو Game.find(P.key) → كائن مجموعة (isGroup/members/each(fn)/hide/show/setColor/rotateY/position). اللي يحدده المستخدم بس هو اللي يتأثر، وأي نسخة من كائن بتاخد اسم جديد وبتتفصل تلقائي من التحديد. شغال في الاختبار والأوفلاين والأونلاين والموبايل والكمبيوتر. لو النتيجة مجموعة: t.isGroup=true، t.members (كائنات)، t.meshes، t.position (مركزها وتغييره بيحرّك الكل)، t.rotateY(rad)، t.hide()/show()/setColor(hex)، ومفيش t.mesh.
 ⚠ عناوين أقسام في لوحة البارامترات: {type:'section',label:'الحركة'} عنوان عادي يفرّق مجموعة خصائص؛ {type:'title',label:'إعدادات المركبة'} أو {type:'section',label:'...',level:2} عنوان كبير أوضح. مش قيمة — للعرض والتنظيم فقط.
 ⚠ FILE_LINKS (اتصال ملفات — تلقائي كامل v213+): لما تحتاج توسّع سلوك ملف موجود كبير (جيرافكس واقعي، مركبة، نظام…) — اصنع ملف برمجة جديد متصل به بدل تعديل الملف الأصلي. ضع // @link script:الاسم أو // @connect الاسم في أول الكود؛ المحرك يربط ويفصل تلقائياً من الكود فقط ويعرض الحالة على 🔗. مفيش زر ربط أو فصل يدوي — كل شيء من الكود. كمان findFileByName يعمل اتصال تلقائي. API: Game.getLinkedFiles · findFileByName · linkSet/linkGet · setShared. ممنوع دمج كل المنطق في ملف واحد ضخم لو ممكن فصل احترافي.
   type:'key'|'button'|'bind' = بارامتر تعيين زر: المستخدم يضغط الزر في الواجهة ثم يضغط أي مفتاح كيبورد أو زر دراع (Esc يلغي). القيمة تتخزن كـ 'KeyW' أو 'pad:0'. اقرأها بـ Game.key(P.walkKey) أو Game.inputDown(P.walkKey).
@@ -565,7 +565,7 @@ game.touch: show(list) hide() isDown(id) wasPressed(id) isMobile()
   لبس وشكل: game.player.mesh = جذر الشخصية — تقدر تضيف عليه أي مجسمات (درع، عباية، أجنحة، ذيل…) وتغيّر الشكل جذرياً
   طيران: game.player.setFlying(true|false) — Space طلوع و Shift نزول، ومفيش جاذبية وقتها. أونلاين: game.setPlayerFlying(target,on)
   ملاحظة للتزامن: الحركة (setLimb/setJoint/addJoint/removeJoint) بتتزامن أونلاين مع اللاعبين التانيين. المجسمات اللي بتضيفها بتتبني عند كل جهاز لو السكربت شغّال عنده.
-بارامترات مرنة: type:'select' + options:['low','high'] (قائمة اختيار). type:'key'|'button'|'bind' = تعيين زر كيبورد/دراع بالضغط (Esc يلغي) — القيمة 'KeyW' أو 'pad:0' وتُقرأ بـ Game.key(P.x) أو Game.inputDown(P.x). عدد ديناميكي: بارامتر عدد فيه count:true (زي carCount)، وبارامترات الواحد فيها each:'carCount' → بتتولد key_1..key_N. label فيه {i} بيتبدل برقم، eachValues:[...] قيم افتراضية لكل واحد. Game.paramCount('base') بيرجع N، Game.paramList('base') بيرجع قايمة القيم بالترتيب.\nملف مشهد بارمتري (v253): من Hawa Video → تصدير → «ملف بارمتري» ينتج .hawa-scene.json ويحقن عالم الفيديو كامل (كائنات+أنيميشن+وسائط+world+HUD). شخصية اللعب عند التشغيل = شخصية اللاعب الحالية في المحرك (مش شكل ثابت)، إلا لو المستخدم طلب/عدّل الشخصية في مشهد الفيديو. كاميرا المشهد تُربط ككاميرا لاعب عند التوفر. ارفع الملف في بارامتر scene/file. الـ AI يقدر يعدّل أي جزء. بارامتر الأنيميشن وبارامتر رفع المشهد مدعومين بمرونة.
+بارامترات مرنة: type:'select' + options:['low','high'] (قائمة اختيار). type:'key'|'button'|'bind' = تعيين زر كيبورد/دراع بالضغط (Esc يلغي) — القيمة 'KeyW' أو 'pad:0' وتُقرأ بـ Game.key(P.x) أو Game.inputDown(P.x). عدد ديناميكي: بارامتر عدد فيه count:true (زي carCount)، وبارامترات الواحد فيها each:'carCount' → بتتولد key_1..key_N. label فيه {i} بيتبدل برقم، eachValues:[...] قيم افتراضية لكل واحد. Game.paramCount('base') بيرجع N، Game.paramList('base') بيرجع قايمة القيم بالترتيب.\nملفات «ملفاتي» (Excel / Word / PDF): بارامتر type:'excel' أو 'word' أو 'pdf' يختار ملف من ملفاتي. داخل الكود: Game.media.text(P.f) للنص، await Game.media.excel(P.f) → [{name, rows}]، await Game.media.word(P.f) → نص، await Game.media.pdf(P.f) → نص تقريبي، ولعرض الملف بشكله الحقيقي مع أزرار التالي/السابق: await Game.media.viewer(divElement, P.f, {title}) → {next,prev,go,destroy}، Game.media.bytes(P.f) → Uint8Array، Game.media.kind(P.f) → نوع الملف. ⚠ قاعدة الوسائط (إلزامية): لما الكود يحتاج صورة/صوت/فيديو/ملف من المستخدم، اعمل بارامتر بنوعه (type:'image' | 'audio' | 'video' | 'pdf' | 'excel' | 'word' | 'file') ومتحدّدش امتداد واحد ولا تفحص الاسم بـ endsWith('.png') أو '.mp3' — المحرك بيتعرف تلقائياً على كل الامتدادات: صور (png jpg jpeg jfif gif webp bmp svg ico avif apng tiff heic)، صوت (mp3 wav ogg oga opus m4a aac flac wma aiff mid amr weba)، فيديو (mp4 m4v webm mov mkv avi wmv flv 3gp ogv mpg mpeg)، Excel (xlsx xlsm xlsb xls ods csv tsv)، Word (docx docm doc odt rtf)، PDF. اعرف النوع الفعلي بـ Game.media.kind(P.f) (بيشتغل بالمحتوى مش بالاسم)، واقرأ أي ملف مستند بـ await Game.media.read(P.f) → {kind, text | sheets}. للعرض/التشغيل استخدم القيمة الجاهزة P.f (data URL) مع createImageMesh/createVideoMesh/playSound مباشرة، ومتفترضش نوع محدد — لو الملف فيديو استخدم createVideoMesh ولو صورة createImageMesh ولو صوت playSound حسب Game.media.kind. وفي الكود نفسه لو محتاج تتأكد من نوع رابط/اسم استخدم الامتدادات كاملة بالقوائم اللي فوق مش واحد بس.\nملف مشهد بارمتري (v253): من Hawa Video → تصدير → «ملف بارمتري» ينتج .hawa-scene.json ويحقن عالم الفيديو كامل (كائنات+أنيميشن+وسائط+world+HUD). شخصية اللعب عند التشغيل = شخصية اللاعب الحالية في المحرك (مش شكل ثابت)، إلا لو المستخدم طلب/عدّل الشخصية في مشهد الفيديو. كاميرا المشهد تُربط ككاميرا لاعب عند التوفر. ارفع الملف في بارامتر scene/file. الـ AI يقدر يعدّل أي جزء. بارامتر الأنيميشن وبارامتر رفع المشهد مدعومين بمرونة.
   وسائل اختيارية: resolveMedia · playSound · playSpatialSound · stopSound · createVideoMesh · createImageMesh
   أو أي Audio/Video/THREE/WebAudio تبنيه أنت. أونلاين اختياري: mediaEvent/mediaForMe/netEvent/setShared — جمهور حر حسب الطلب
 نصيحة أداء: تجنب شعاع الليزر (CylinderGeometry+PointLight) كل فريم لأنه بيبطّئ الشاشة، واستخدم game.player.getJoint(name) وتأكد إنه مش null قبل ما تستخدمه
@@ -735,6 +735,24 @@ try {
 } catch(_){}
 
 
+/* v2.89.87: الكود ممنوع يختار ملف من «ملفاتي» بنفسه — الاختيار للمستخدم بس */
+function noAutoMedia(v) {
+  if (Array.isArray(v)) return v.map(noAutoMedia);
+  return (typeof v === 'string' && v.startsWith('media:')) ? '' : v;
+}
+/* رقم ملف جديد: عمره ما يعيد رقم موجود أو لسه بارامتر بيشاور عليه */
+function nextMediaId() {
+  const used = new Set();
+  for (const list of [S.objs, S.scripts, S.sdefs, S.progressScripts, S.vrFiles]) {
+    for (const it of (list || [])) {
+      for (const v of Object.values((it && it.p) || {})) if (typeof v === 'string' && v.startsWith('media:')) used.add(v.slice(6));
+    }
+  }
+  let n = +S.mid || 1, id;
+  do { id = 'm' + (n++); } while ((S.media && S.media[id]) || used.has(id));
+  S.mid = n;
+  return id;
+}
 function parseParams(code) {
   const o = {}, re = /^\s*\/\/\s*@param\s+(\w+)\s*=\s*(.+?)\s*$/gm; let m;
   while ((m = re.exec(code))) {
@@ -742,7 +760,7 @@ function parseParams(code) {
     if (v === 'true') v = true; else if (v === 'false') v = false;
     else if (v !== '' && isFinite(+v)) v = +v;
     else v = v.replace(/^["']|["']$/g, '');
-    o[m[1]] = v;
+    o[m[1]] = noAutoMedia(v);
   }
   return o;
 }
@@ -794,6 +812,10 @@ function schemaOf(code) {
     }
   });
   out = out.filter(x => x && x.key);
+  for (const x of out) {
+    if (x.value !== undefined) x.value = noAutoMedia(x.value);
+    if (x.eachValues !== undefined) x.eachValues = noAutoMedia(x.eachValues);
+  }
   /* v2.89.11: تم إيقاف الإضافة التلقائية لبارامتر animFile/مشهد —
      الملفات بتتبعت للـ AI وهو يضبطها في البرمجة مباشرة */
   // لا تُعرض بارامترات animFile/scene التلقائية القديمة إن وُجدت في الكود
@@ -819,6 +841,85 @@ function buildScrParamBox(titleHtml, bodyInnerHtml, footerExtraHtml) {
     + (footerExtraHtml || '')
     + '<button type="button" class="scr-param-close-ft" data-close title="إغلاق">إغلاق</button>'
     + '</div></div>';
+}
+
+/* v2.89.87: فهرس العناوين على يمين نافذة البارامترات — بحث + سكرول + أي عدد */
+function psecNorm(t) {
+  return String(t || '').toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim();
+}
+function paramSecNavEnhance(scope) {
+  try {
+    if (!scope) return;
+    const body = scope.querySelector('.scr-param-body') || scope.querySelector('#paramBody');
+    if (!body || !body.parentElement) return;
+    let row = body.parentElement;
+    if (!row.classList.contains('psec-row')) {
+      row = document.createElement('div');
+      row.className = 'psec-row';
+      body.parentElement.insertBefore(row, body);
+      row.appendChild(body);
+    }
+    row.querySelectorAll(':scope > .psec-nav').forEach(n => n.remove());
+    if (body._psecScroll) { body.removeEventListener('scroll', body._psecScroll); body._psecScroll = null; }
+    const secs = Array.from(body.querySelectorAll('.param-section'));
+    body.classList.toggle('psec-has-nav', secs.length > 0);
+    if (!secs.length) return;
+    const nav = document.createElement('nav');
+    nav.className = 'psec-nav';
+    nav.setAttribute('dir', 'rtl');
+    nav.innerHTML = '<div class="psec-hd"><b>العناوين</b><span class="psec-count"></span></div>'
+      + '<input type="search" class="psec-q" placeholder="🔍 بحث..." autocomplete="off" spellcheck="false">'
+      + '<div class="psec-list"></div><div class="psec-empty" hidden>مفيش عنوان بالاسم ده</div>';
+    const list = nav.querySelector('.psec-list'), q = nav.querySelector('.psec-q');
+    const btns = secs.map((el, i) => {
+      const txt = (el.querySelector('.param-section-txt') || el).textContent.trim();
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.psecGo = String(i);
+      b.title = txt;
+      b.textContent = txt;
+      if (el.classList.contains('param-section-lg')) b.classList.add('lg');
+      list.appendChild(b);
+      return b;
+    });
+    const filter = () => {
+      const needle = psecNorm(q.value);
+      let n = 0;
+      for (const b of btns) { b.hidden = !!needle && psecNorm(b.textContent).indexOf(needle) < 0; if (!b.hidden) n++; }
+      nav.querySelector('.psec-count').textContent = needle ? (n + '/' + btns.length) : String(btns.length);
+      nav.querySelector('.psec-empty').hidden = n > 0;
+      scope._psecQ = q.value;
+    };
+    const mark = b => { btns.forEach(x => x.classList.toggle('on', x === b)); };
+    const topOf = sec => body.scrollTop + sec.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    let lock = 0;
+    q.value = scope._psecQ || '';
+    q.addEventListener('input', filter);
+    q.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') e.stopPropagation(); // الكتابة هنا ما تشغلش اختصارات المحرك
+      if (e.key === 'Enter') { const f = btns.find(b => !b.hidden); if (f) f.click(); }
+    });
+    list.addEventListener('click', e => {
+      const b = e.target.closest('[data-psec-go]');
+      if (!b) return;
+      const sec = secs[+b.dataset.psecGo];
+      if (!sec || !sec.isConnected) return;
+      lock = Date.now() + 700;
+      body.scrollTo({ top: topOf(sec) - 8, behavior: 'smooth' });
+      mark(b);
+    });
+    /* العنوان الحالي بيتعلّم لوحده وانت بتعمل سكرول */
+    body._psecScroll = () => {
+      if (Date.now() < lock) return;
+      let cur = 0;
+      secs.forEach((s, i) => { if (topOf(s) <= body.scrollTop + 24) cur = i; });
+      mark(btns[cur]);
+    };
+    body.addEventListener('scroll', body._psecScroll, { passive: true });
+    filter();
+    mark(btns[0]);
+    row.insertBefore(nav, body); // أول عنصر في صف RTL = على اليمين
+  } catch (err) { console.warn('psec nav', err); }
 }
 
 /* ===== اتصال الملفات (File Links) — ملفين مترابطين بدل ملف واحد ضخم ===== */
@@ -1025,7 +1126,7 @@ function applyFileParamsToObject(o) {
 }
 
 // جسر لواجهة قسم التحويل 3D (hawa-model-convert-ui.js) — الكود هنا داخل نطاق مغلق
-window.HawaEngineBridge = { get S() { return S; }, get ghostVisible() { try { return !!GH.visible; } catch (_) { return null; } }, sList, chg, videoChg, builderCam: function () { return getBuilderCam(); }, setBuilderCam: function (c) { applyBuilderCam(c); }, setTool, tip, openEd, armedMobile, confirm: function (m) { return uiConfirm(m); }, addFileLink: function (f, k, id) { try { return addFileLink(f, k, id); } catch (_) { return false; } }, openFileLinksModal: function (k, id) { try { openFileLinksModal(k, id); } catch (_) {} }, scanAllFileLinks: function (q) { try { return scanAllFileLinks(q); } catch (_) { return 0; } },
+window.HawaEngineBridge = { nextMediaId: function () { return nextMediaId(); }, get S() { return S; }, get ghostVisible() { try { return !!GH.visible; } catch (_) { return null; } }, sList, chg, videoChg, builderCam: function () { return getBuilderCam(); }, setBuilderCam: function (c) { applyBuilderCam(c); }, setTool, tip, openEd, armedMobile, confirm: function (m) { return uiConfirm(m); }, addFileLink: function (f, k, id) { try { return addFileLink(f, k, id); } catch (_) { return false; } }, openFileLinksModal: function (k, id) { try { openFileLinksModal(k, id); } catch (_) {} }, scanAllFileLinks: function (q) { try { return scanAllFileLinks(q); } catch (_) { return 0; } },
   /* ===== v2.89.72: جسر صانع الشخصيات ===== */
   get PLAYER_DEF() { try { return JSON.parse(JSON.stringify(PLAYER_DEF)); } catch (_) { return null; } },
   get PCFG() { try { return JSON.parse(JSON.stringify(PCFG)); } catch (_) { return null; } },
@@ -1695,15 +1796,67 @@ function camUpdate() {
   cam.lookAt(OB.t); cam.updateMatrixWorld(); S.dirty = 1;
   persistCam();
 }
+/* ===== v2.89.93: عزل الماوس عن اللعب لما نافذة واجهة تتفتح =====
+   أيقونة المحرك فوق شمال (قائمة اللعب) / قائمة الأونلاين / نوافذ التأكيد: طول ما النافذة مفتوحة
+   حركة الماوس (والسحب واللمس) ما بتلفّش الكاميرا ولا بتأثر على اللعبة، وأول ما تتقفل الكاميرا ترجع طبيعي. */
+const HAWA_MODAL_IDS = ['pProgressMenu', 'pOnlineMenu', 'pOnlineConfirm', 'hawaDialog', 'objPickOv', 'testChoice', 'testProgressGate', 'convOv', 'buildSetOv'];
+let _uiModal = { open: false, t: 0 };
+function _uiModalCompute() {
+  let open = false;
+  try {
+    for (const id of HAWA_MODAL_IDS) {
+      const el = document.getElementById(id);
+      if (!el || el.hidden) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;
+      open = true; break;
+    }
+  } catch (_) {}
+  if (open && !_uiModal.open) {
+    /* لحظة الفتح: فك قفل الماوس وفضّي أي سحب/لمس كاميرا شغّال */
+    try { if (document.pointerLockElement) document.exitPointerLock(); } catch (_) {}
+    try { if (typeof playPop !== 'undefined' && playPop && playPop.win && !playPop.win.closed) playPop.win.document.exitPointerLock(); } catch (_) {}
+    try { if (typeof playCv !== 'undefined' && playCv) playCv._look = false; } catch (_) {}
+    try { if (typeof MOB !== 'undefined' && MOB && MOB.look) MOB.look.pid = null; } catch (_) {}
+  }
+  _uiModal.open = open; _uiModal.t = performance.now();
+  return open;
+}
+function hawaUiModalOpen() {
+  /* كاش قصير عشان حركة الماوس (1000 حدث/ثانية) ما تكلّفش */
+  if (performance.now() - _uiModal.t > 90) return _uiModalCompute();
+  return _uiModal.open;
+}
+window.hawaUiModalOpen = hawaUiModalOpen;
+/* درع الماوس: طول ما نافذة مفتوحة، حركة الماوس/اللمس/العجلة اللي برّا النافذة ما توصلش لأي حد (المحرك ولا سكربتات الكاميرا) */
+['mousemove', 'pointermove', 'touchmove', 'wheel', 'pointerrawupdate'].forEach(ev => {
+  window.addEventListener(ev, e => {
+    if (!hawaUiModalOpen()) return;
+    try {
+      /* السكرول جوه النافذة (عجلة/لمس) مسموح؛ حركة الماوس نفسها ما توصلش لأي مستمع حتى فوق النافذة (الـhover بيشتغل بالـCSS) */
+      const t = e.target;
+      if ((ev === 'wheel' || ev === 'touchmove') && t && t.closest && t.closest('#' + HAWA_MODAL_IDS.join(',#'))) return;
+      e.stopImmediatePropagation();
+      if (e.cancelable && ev === 'wheel') e.preventDefault();
+    } catch (_) {}
+  }, { capture: true, passive: false });
+});
+['pointerdown', 'click', 'touchstart', 'keydown', 'keyup'].forEach(ev => {
+  window.addEventListener(ev, () => { _uiModal.t = 0; setTimeout(_uiModalCompute, 0); setTimeout(_uiModalCompute, 140); }, true);
+});
 /* نظر اللاعب بالماوس: الافتراضي كما هو، والسكربت يغيّره عبر Game.look.setLimits */
 function rtLook(dx, dy) {
   if (!RT) return;
+  if (hawaUiModalOpen()) return;
   const L = RT.look;
   const sens = L ? L.sens : .0035, lo = L ? L.min : -.3, hi = L ? L.max : 1.3;
   RT.yaw -= dx * sens;
   RT.pitch = clamp(RT.pitch + dy * sens, lo, hi);
 }
 function lookAround(dx, dy) {
+  if (hawaUiModalOpen()) return;
   const cp = cam.position.clone();
   const sens = (S && Number.isFinite(+S.camSens)) ? +S.camSens : 0.0035;
   OB.yaw -= dx * sens; OB.pitch = clamp(OB.pitch + dy * sens, -1.5, 1.5);
@@ -2683,7 +2836,7 @@ function injectLiveObject(o) {
         const self = rt.byName.get(o.name);
         try {
           const wrap = d.code + `\n;return {onStart:(typeof onStart==="function"?onStart:null),onUpdate:(typeof onUpdate==="function"?onUpdate:null),onTouch:(typeof onTouch==="function"?onTouch:null)};`;
-          const h = new Function('self', 'game', wrap)(self, gameFor('L' + ((self && self.name) || ''), rt.game));
+          const h = new Function(...HawaScriptFx.names, 'self', 'game', wrap)(...HawaScriptFx.values(), self, gameFor('L' + ((self && self.name) || ''), rt.game));
           h.self = self; h.name = d.name || o.name || 'script';
           rt.hooks.push(h);
           if (h.onStart) try { h.onStart(self, rt.game); } catch (e) { fail(h.name, e); }
@@ -2771,6 +2924,33 @@ function delObj(id) {
     } catch (_) {}
   }
 }
+/* مطابقة اسم الكائن كاسم كامل: «ارض» ≠ «ارض 1» ≠ «ارضية» */
+const _nameReCache = new Map();
+function hawaNameMentioned(text, name) {
+  const t = String(text || ''), n = String(name || '');
+  if (!n || t.indexOf(n) < 0) return false;
+  let re = _nameReCache.get(n);
+  if (!re) {
+    const e = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    re = new RegExp('(?<![\\p{L}\\p{N}\\p{M}_])' + e + '(?![\\p{L}\\p{N}\\p{M}_])(?!\\s+[0-9٠-٩])', 'u');
+    _nameReCache.set(n, re);
+  }
+  return re.test(t);
+}
+/* النسخة متورثش السكربتات اللي اتربطت بالأصل بسبب اسمه */
+function hawaDropNameLinks(copy, srcName) {
+  if (!copy || !Array.isArray(copy.scripts)) return;
+  copy.scripts = copy.scripts.filter(id => {
+    const sc = (S.scripts || []).find(x => +x.id === +id);
+    if (!sc) return true;
+    const text = String(sc.code || '') + '\n' + paramNameText(sc) + '\n' + nameParamValues(sc).join('\n');
+    /* v2.89.93: النسخة منفصلة برمجيًا — أي ملف بيستهدف الأصل بالاسم (كود/نص/اختيار كائن/تحديد كائنات) ما يشتغلش عليها إلا لو اسمها هي كمان متحدد */
+    const refs = objParamValues(sc);
+    const hitsSrc = hawaNameMentioned(text, srcName) || refs.indexOf(srcName) >= 0;
+    const hitsCopy = hawaNameMentioned(text, copy.name) || refs.indexOf(copy.name) >= 0;
+    return !(hitsSrc && !hitsCopy);
+  });
+}
 /* اسم النسخة: ارض → ارض 1 ، ارض 1 → ارض 2 (بيكمل من أكبر رقم موجود) */
 function copyNameFor(name) {
   const raw = String(name || '').trim();
@@ -2806,6 +2986,7 @@ function dup() {
     const s = OBJ.get(id); if (!s) continue;
     const o = JSON.parse(JSON.stringify(s)); o.id = S.nid++; o.pos[0] += 1; o.name = copyNameFor(s.name);
     o.grp = s.grp != null ? s.grp : null; delete o.ord;
+    hawaDropNameLinks(o, s.name);
     reg(o); made.push(o.id);
   }
   if (made.length) { S.selSet = made; S.sel = made[made.length - 1]; S.selGroup = null; selSync(); }
@@ -4620,12 +4801,96 @@ function warnMissingApi(code, G) {
     }
   } catch (_) {}
 }
+/* v2.89.88: تتبّع كل اللي السكربت بيعمله خارج المحرك (عناصر DOM + مؤقتات + listeners)
+   عشان يتشال مع إيقاف الاختبار أو حذف/تعطيل الملف، وميفرشش على نص البناء.
+   السكربت بياخد document/window/setTimeout... متغلّفين، والمحرك نفسه مش بيتأثر. */
+const HawaScriptFx = (function () {
+  const nodes = new Set(), timeouts = new Set(), intervals = new Set(), frames = new Set(), listeners = [];
+  const playing = () => { try { return S.mode === 'play'; } catch (_) { return false; } };
+  const tag = el => {
+    try { el.__hawaScript = true; if (el.setAttribute) el.setAttribute('data-hawa-script-node', '1'); nodes.add(el); } catch (_) {}
+    return el;
+  };
+  const sTimeout = (fn, ms, ...a) => {
+    if (typeof fn !== 'function') return window.setTimeout(fn, ms, ...a);
+    const id = window.setTimeout(function () { timeouts.delete(id); fn.apply(window, a); }, ms);
+    timeouts.add(id); return id;
+  };
+  const sInterval = (fn, ms, ...a) => { const id = window.setInterval(fn, ms, ...a); intervals.add(id); return id; };
+  const sFrame = fn => { const id = window.requestAnimationFrame(function (t) { frames.delete(id); fn(t); }); frames.add(id); return id; };
+  const tracked = target => function (type, fn, opts) {
+    listeners.push([target, type, fn, opts]);
+    return target.addEventListener(type, fn, opts);
+  };
+  // معاينة البناء: أي حاجة السكربت يحطها على الصفحة بتروح لحاوية منفصلة ومش بتظهر
+  let _off = null;
+  const off = () => _off || (_off = document.createElement('div'));
+  const passthrough = (t, p) => {
+    const v = Reflect.get(t, p, t);
+    return (typeof v === 'function' && !/^[A-Z]/.test(String(p))) ? v.bind(t) : v;
+  };
+  const doc = new Proxy(document, {
+    get(t, p) {
+      if (p === 'createElement' || p === 'createElementNS') return (...a) => tag(t[p](...a));
+      if ((p === 'body' || p === 'head') && !playing()) return off();
+      if (p === 'addEventListener') return tracked(t);
+      return passthrough(t, p);
+    },
+    set(t, p, v) { t[p] = v; if (String(p).startsWith('on')) listeners.push([t, p, null]); return true; }
+  });
+  const win = new Proxy(window, {
+    get(t, p) {
+      if (p === 'document') return doc;
+      if (p === 'setTimeout') return sTimeout;
+      if (p === 'setInterval') return sInterval;
+      if (p === 'requestAnimationFrame') return sFrame;
+      if (p === 'addEventListener') return tracked(t);
+      return passthrough(t, p);
+    },
+    set(t, p, v) { t[p] = v; if (String(p).startsWith('on')) listeners.push([t, p, null]); return true; }
+  });
+  return {
+    names: ['document', 'window', 'setTimeout', 'setInterval', 'requestAnimationFrame'],
+    values: () => [doc, win, sTimeout, sInterval, sFrame],
+    tag,
+    cleanup() {
+      timeouts.forEach(id => window.clearTimeout(id)); timeouts.clear();
+      intervals.forEach(id => window.clearInterval(id)); intervals.clear();
+      frames.forEach(id => window.cancelAnimationFrame(id)); frames.clear();
+      listeners.splice(0).forEach(([t, type, fn, opts]) => {
+        try { if (fn) t.removeEventListener(type, fn, opts); else t[type] = null; } catch (_) {}
+      });
+      nodes.forEach(el => { try { el.remove(); } catch (_) {} }); nodes.clear();
+      try { document.querySelectorAll('[data-hawa-script-node]').forEach(el => el.remove()); } catch (_) {}
+      _off = null;
+    }
+  };
+})();
+(function _hawaGuardBody() {
+  const install = () => {
+    const b = document.body; if (!b || b.__hawaGuard) return;
+    b.__hawaGuard = 1;
+    const rm = b.removeChild, ins = b.insertAdjacentHTML;
+    // العنصر ممكن يكون اتنقل لنص اللعب — removeChild من السكربت لازم يفضل شغال
+    b.removeChild = function (c) {
+      if (c && c.__hawaScript && c.parentNode !== this) { c.remove(); return c; }
+      return rm.call(this, c);
+    };
+    b.insertAdjacentHTML = function (pos, html) {
+      const before = new Set(this.children);
+      ins.call(this, pos, html);
+      let inPlay = false; try { inPlay = S.mode === 'play'; } catch (_) {}
+      if (inPlay) for (const c of this.children) if (!before.has(c)) HawaScriptFx.tag(c);
+    };
+  };
+  if (document.body) install(); else document.addEventListener('DOMContentLoaded', install);
+})();
 function runGameCode(code, G, root) {
   warnMissingApi(code, G);
   const _banned = hawaBannedTemplateOf(code);
   if (_banned) throw new Error(hawaBannedMsg(_banned));
   __hawaScriptDepth++;
-  try { return new Function('Game', 'root', 'game', String(code || ''))(G, root, G); }
+  try { return new Function(...HawaScriptFx.names, 'Game', 'root', 'game', String(code || ''))(...HawaScriptFx.values(), G, root, G); }
   finally { __hawaScriptDepth--; }
 }
 function hudOwnerKey(o) {
@@ -4633,8 +4898,18 @@ function hudOwnerKey(o) {
 }
 /* v240: يمسح كل عناصر HUD السكربتات + أزرار اللمس (بيتنادى عند إيقاف الاختبار وبدايته وإلغائه)
    عشان أي HUD اتعمل في جلسة قديمة أو اتركب بعد الإيقاف ما يفضلش عالق لحد الريفريش */
+/* v2.89.82: الـ HUD ممكن يكون متنقل (نسخة clone) جوه نافذة الاختبار المستقلة — لازم نمسح من المستندين
+   الرئيسي والنافذة المستقلة، وإلا النسخة بتفضل ظاهرة بعد حذف/تعطيل الملف لحد الريفريش */
+function _hudDocs() {
+  const docs = [document];
+  try { const pd = playUiDoc(); if (pd && pd !== document) docs.push(pd); } catch (_) {}
+  return docs;
+}
 function clearAllScriptHuds() {
-  try { document.querySelectorAll('[id^="hawaScriptHud-"], #hawaScriptHud, [data-script-ui]').forEach(el => { try { el.remove(); } catch (_) {} }); } catch (_) {}
+  for (const doc of _hudDocs()) {
+    try { doc.querySelectorAll('[id^="hawaScriptHud-"], #hawaScriptHud, [data-script-ui], [data-hawa-hud-clone="1"]').forEach(el => { try { el.remove(); } catch (_) {} }); } catch (_) {}
+  }
+  try { HawaScriptFx.cleanup(); } catch (_) {}
   try { TouchUI.clear(); if (TouchUI.root) TouchUI.root.style.display = 'none'; } catch (_) {}
 }
 /* يمسح كل أثر (HUD + أزرار لمس + عناصر واجهة) لأي مالك سكربت/كائن اتشال */
@@ -4643,13 +4918,15 @@ function purgeRuntimeOwners(keys) {
     const list = (keys || []).filter(k => k != null && k !== '').map(k => String(k));
     if (!list.length) return;
     const set = new Set(list);
-    list.forEach(k => {
-      const el = document.getElementById('hawaScriptHud-' + k.replace(/[^\w-]/g, '_'));
-      if (el) el.remove();
-    });
-    document.querySelectorAll('[data-script-ui][data-owner]').forEach(el => {
-      if (set.has(el.getAttribute('data-owner'))) el.remove();
-    });
+    for (const doc of _hudDocs()) {
+      list.forEach(k => {
+        const el = doc.getElementById('hawaScriptHud-' + k.replace(/[^\w-]/g, '_'));
+        if (el) el.remove();
+      });
+      doc.querySelectorAll('[data-script-ui][data-owner]').forEach(el => {
+        if (set.has(el.getAttribute('data-owner'))) el.remove();
+      });
+    }
     try { TouchUI.dropOwners(list); } catch (_) {}
   } catch (_) {}
 }
@@ -4667,6 +4944,8 @@ function purgeDeletedScript(id) {
 function hawaScriptsChanged(changed) {
   try {
     (changed || []).forEach(s => { if (s) purgeRuntimeOwners(['L' + s.name, 'o' + s.name]); });
+    // v2.89.82: أي تغيير في الملفات = امسح كل HUD قديم (الاسم ممكن يختلف عن مالك الـ HUD)
+    if ((changed || []).length) clearAllScriptHuds();
   } catch (_) {}
   // V243: نعيد التشغيل لو الاختبار شغّال أو لسه بيتحمّل (مش بس لو RT موجود)
   if (!RT && !_playStartBusy) return;
@@ -4677,6 +4956,8 @@ function hawaScriptsChanged(changed) {
     }
   } catch (_) {}
   clearTimeout(window.__hawaScriptRestartT);
+  // v2.89.89: حفظ الملف بيعيد تشغيل الاختبار — اللاعب يرجع لنفس مكانه بدل نقطة البداية
+  if (RT && RT.p) window.__hawaKeepPos = { p: RT.p.clone(), yaw: RT.yaw, pitch: RT.pitch, half: S.halfView };
   window.__hawaScriptRestartT = setTimeout(async () => {
     try {
       // V243: لو المستخدم وقف الاختبار في الفاصل ده ما نرجعوش نشغّله تاني
@@ -4688,6 +4969,11 @@ function hawaScriptsChanged(changed) {
       }
       await playStop();
       await playStart(window.__hawaLastPlayOpts || {});
+      const k = window.__hawaKeepPos; window.__hawaKeepPos = null;
+      if (k && RT && RT.p) {
+        RT.p.copy(k.p); RT.yaw = k.yaw; RT.pitch = k.pitch; if (RT.v) RT.v.set(0, 0, 0);
+        if (k.half && S.playEdit) setHalfView(k.half);
+      }
     } catch (e) { console.warn('[scripts] restart play', e); }
   }, 300);
 }
@@ -4786,7 +5072,7 @@ function _hudPlace(el) {
 }
 function relocateScriptHuds() {
   try {
-    document.querySelectorAll('#hawaScriptHud, [data-script-ui], [data-hawa-ctrl-ui], [data-hawa-combat-ui], #hawaTouchUI').forEach(function (el) {
+    document.querySelectorAll('body > [data-hawa-script-node]:not(style):not(script), #hawaScriptHud, [data-script-ui], [data-hawa-ctrl-ui], [data-hawa-combat-ui], #hawaTouchUI').forEach(function (el) {
       try { _hudPlace(el); } catch (_) {}
     });
   } catch (_) {}
@@ -4810,6 +5096,7 @@ function _isPlayOverlayCandidate(el) {
   if (el.closest && (el.closest('#halfViewBar') || el.closest('#play') || el.closest('#app') || el.closest('#pProgressMenu') || el.closest('#testChoice') || el.closest('#testProgressGate') || el.closest('#convOv'))) return false;
   const tag = (el.tagName || '').toLowerCase();
   if (tag === 'script' || tag === 'style' || tag === 'link' || tag === 'meta') return false;
+  if (el.hasAttribute('data-hawa-script-node')) return true;
   if (el.hasAttribute('data-script-ui') || el.hasAttribute('data-hawa-ctrl-ui') || el.hasAttribute('data-hawa-combat-ui')) return true;
   if (el.id === 'hawaScriptHud' || el.id === 'hawaTouchUI' || el.id === 'pOnlineMenu' || el.id === 'pOnlineConfirm') return true;
   // عناصر المحرك اللي كانت موجودة قبل بدء الاختبار + التوست والتحميل: ما تتنقلش
@@ -5317,8 +5604,31 @@ cv.addEventListener('wheel', e => {
 cv.addEventListener('contextmenu', e => e.preventDefault());
 /* v241: الكليك على أيقونة اللعب (فوق شمال) وقائمتها ما يتحسبش فعل في اللعب (إطلاق/تفاعل) */
 function isUiNoGameTarget(t) {
-  return !!(t && t.closest && t.closest('#pProgressWrap, #pProgressIcon, #pProgressMenu, [data-no-game-click]'));
+  return !!(t && t.closest && t.closest('#pProgressWrap, #pProgressIcon, #pProgressMenu, #pOnlineBar, #pMenuBtn, #pOnlineMenu, #pOnlineConfirm, [data-no-game-click]'));
 }
+/* درع الواجهة: ضغطات أيقونة اللعب ونوافذها ما توصلش للعبة ولا لمستمعات السكربتات على document/window.
+   أزرار النوافذ نفسها شغالة لأن الحدث بيوصلها الأول وبعدين بيقف عند body. */
+(function hawaUiClickShield() {
+  if (!document.body || window.__hawaUiShield) return;
+  window.__hawaUiShield = true;
+  /* عناصر المحرك بيتعامل معاها من document — لازم الـ click يكمل */
+  const PASS = '#pProgressBack, #pLeaveOk, a[href], [data-obj-pick], [data-obj-pick-clr], [data-objstore], [data-unit-view], [data-proxy], #bMyFiles';
+  const shield = e => {
+    const t = e.target;
+    if (!isUiNoGameTarget(t)) return;
+    if (e.type === 'mouseup' || e.type === 'pointerup') {
+      if (e.button === 0) K.Mouse0 = 0;
+      if (e.button === 2) K.Mouse2 = 0;
+    }
+    if (e.type === 'click' || e.type === 'dblclick') {
+      if (t.closest(PASS) || t.closest('.obj-pick-btn')) return;
+      setTimeout(() => { try { if (typeof syncPlayProgressMenu === 'function') syncPlayProgressMenu(); } catch (_) {} }, 0);
+    }
+    e.stopImmediatePropagation();
+  };
+  ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click', 'dblclick', 'contextmenu']
+    .forEach(type => document.body.addEventListener(type, shield, { passive: true }));
+})();
 addEventListener('mousedown', e => {
   if (isUiNoGameTarget(e.target)) return;
   if (e.button === 0) K.Mouse0 = 1;
@@ -5493,7 +5803,12 @@ function nameParamValues(s) {
     const out = [];
     const sch = (typeof schemaOf === 'function') ? schemaOf(String(s && s.code || '')) : [];
     const p = (s && s.p) || {};
-    for (const e of sch) if (e && isNameRefParamType(e.type) && typeof p[e.key] === 'string' && p[e.key]) out.push(p[e.key]);
+    for (const e of sch) {
+      if (!e || !isNameRefParamType(e.type)) continue;
+      /* لو المستخدم ما لمسش البارامتر نقرأ القيمة الافتراضية من الكود */
+      const v = (p[e.key] !== undefined) ? p[e.key] : e.value;
+      if (typeof v === 'string' && v) for (const n of refNamesOf(v)) out.push(n);
+    }
     return out;
   } catch (_) { return []; }
 }
@@ -5503,7 +5818,11 @@ function objParamValues(s) {
     const out = [];
     const sch = (typeof schemaOf === 'function') ? schemaOf(String(s && s.code || '')) : [];
     const p = (s && s.p) || {};
-    for (const e of sch) if (e && isObjectParamType(e.type) && typeof p[e.key] === 'string' && p[e.key]) out.push(p[e.key]);
+    for (const e of sch) {
+      if (!e || !isObjectParamType(e.type)) continue;
+      const v = (p[e.key] !== undefined) ? p[e.key] : e.value;
+      if (typeof v === 'string' && v) for (const n of refNamesOf(v)) out.push(n);
+    }
     return out;
   } catch (_) { return []; }
 }
@@ -5515,7 +5834,7 @@ function objectParamOwnersOf(nm) {
     for (const src of (S.objs || [])) {
       if (!src || src.type !== 'sobj' || !src.p) continue;
       const d = defOf(src.def); if (!d) continue;
-      for (const e of schemaOf(d.code)) if (e && isNameRefParamType(e.type) && src.p[e.key] === nm) out.push({ owner: src, key: e.key, picked: isObjectParamType(e.type) });
+      for (const e of schemaOf(d.code)) if (e && isNameRefParamType(e.type) && (src.p[e.key] === nm || (isMultiObjParamType(e.type) && refNamesOf(src.p[e.key]).indexOf(nm) >= 0))) out.push({ owner: src, key: e.key, picked: isObjectParamType(e.type) });
     }
   } catch (_) {}
   return out;
@@ -5532,10 +5851,31 @@ function autoFocusObj(id) {
     camUpdate(); S.dirty = 1;
   } catch (_) {}
 }
+/* v2.89.93: ملف بارامتراته بتحدد كائنات (اختيار/تحديد كائنات) — أي ربط على كائن مبقاش مذكور فيه (لا بالكود ولا بالبارامتر) يتشال */
+function pruneStaleLinks() {
+  let changed = false;
+  try {
+    for (const s of (S.scripts || [])) {
+      if (!s) continue;
+      const sch = schemaOf(String(s.code || ''));
+      if (!sch.some(e => e && isObjectParamType(e.type))) continue;
+      const refs = new Set(objParamValues(s));
+      const txt = String(s.code || '') + '\n' + paramNameText(s);
+      for (const o of (S.objs || [])) {
+        if (!o || !o.scripts || o.scripts.indexOf(s.id) < 0) continue;
+        if (refs.has(o.name) || hawaNameMentioned(txt, o.name)) continue;
+        o.scripts = o.scripts.filter(x => x !== s.id); changed = true;
+      }
+    }
+  } catch (_) {}
+  if (changed) { try { chg(); } catch (_) {} try { hier(); } catch (_) {} try { inspect(); } catch (_) {} S.dirty = 1; }
+  return changed;
+}
 function autoLinkScan(focusNew) {
   const scr = (S.scripts || []).filter(s => s && s.enabled !== false && s.code);
-  const sig = (S.objs || []).length + '#' + scr.map(s => s.id + ':' + String(s.code).length + ':' + paramNameText(s)).join(',');
+  const sig = (S.objs || []).length + '#' + scr.map(s => s.id + ':' + String(s.code).length + ':' + paramNameText(s) + '~' + objParamValues(s).join('\u0001')).join(',');
   if (!focusNew && sig === _alSig) return;
+  pruneStaleLinks();
   const initial = (_alSig === '');
   _alSig = sig;
   const found = [];
@@ -5543,7 +5883,7 @@ function autoLinkScan(focusNew) {
     if (!o || !o.name || o.name.length < 2 || o.type === 'respawn' || o.type === 'online_spawn') continue;
     for (const s of scr) {
       const c = String(s.code) + '\n' + paramNameText(s), nm = o.name;
-      if (!(c.includes(nm) || c.includes("'" + nm + "'") || c.includes('"' + nm + '"'))) continue;
+      if (!hawaNameMentioned(c, nm)) continue;
       o.scripts = o.scripts || [];
       if (o.scripts.includes(s.id)) continue;
       o.scripts.push(s.id);
@@ -5928,7 +6268,7 @@ try {
   };
 } catch (_) {}
 
-const HAWA_ASSET_NAMES = ['game', 'play-runtime.js', 'three.min.js', 'peerjs.min.js', 'jszip.min.js', 'logo.png', 'logo-64.png', 'style.css', 'engine.js', 'player-preview.js'];
+const HAWA_ASSET_NAMES = ['game', 'play-runtime.js', 'three.min.js', 'peerjs.min.js', 'jszip.min.js', 'logo.png', 'logo-64.png', 'style.css', 'engine.js', 'player-preview.js', 'hawa-doc-readers.js', 'hawa-doc-viewer.js', 'hawa-pdf.min.js', 'hawa-pdf.worker.min.js', 'hawa-mammoth.min.js'];
 const HAWA_ASSETS = {}; 
 async function preloadGameAssets() {
   let ok = 0;
@@ -6680,6 +7020,7 @@ async function convertToGameImpl() {
       ['three.min.js', 'three.min.js'], ['engine.js', 'engine.js'], ['style.css', 'style.css'],
       ['play.html', 'play'], ['index.html', 'play'], ['game.html', 'game'],
       ['peerjs.min.js', 'peerjs.min.js'], ['jszip.min.js', 'jszip.min.js'], ['play-runtime.js', 'play-runtime.js'],
+      ['hawa-doc-readers.js', 'hawa-doc-readers.js'], ['hawa-doc-viewer.js', 'hawa-doc-viewer.js'], ['hawa-pdf.min.js', 'hawa-pdf.min.js'], ['hawa-pdf.worker.min.js', 'hawa-pdf.worker.min.js'], ['hawa-mammoth.min.js', 'hawa-mammoth.min.js'],
       ['player-preview.js', 'player-preview.js'], ['hawa-perf-core-frames.js', 'hawa-perf-core-frames.js'],
       ['hawa-perf-core-play.js', 'hawa-perf-core-play.js'], ['hawa-perf-hawa-perf.js', 'hawa-perf-hawa-perf.js']
     ];
@@ -7801,24 +8142,51 @@ function looksLikeHawaAnim(data, name) {
   if (/["']keys["']\s*:\s*\[/.test(t) && /["']duration["']\s*:/.test(t) && !/hawaParamScene/.test(t)) return true;
   return false;
 }
+/* قارئات Excel/Word/PDF انتقلت لـ hawa-doc-readers.js (v2.89.83) */
+/* v2.89.83: جدول امتدادات موحّد — أي صورة/صوت/فيديو/Excel/Word/PDF يتعرّف عليه (بالامتداد أو الـ MIME) */
+var HAWA_EXT_KIND = null;
+function hawaExtKind(ext) {
+  if (!HAWA_EXT_KIND) HAWA_EXT_KIND = (function () {
+  const T = {
+    image: 'png jpg jpeg jpe jfif pjpeg pjp gif webp bmp dib svg svgz ico cur avif apng tif tiff heic heif jxl',
+    audio: 'mp3 mpga mp2 wav wave ogg oga opus spx m4a m4b aac flac wma aif aiff aifc mid midi kar amr awb weba caf ac3 eac3 mka ra',
+    video: 'mp4 m4v webm mov qt mkv avi wmv asf flv f4v 3gp 3gpp 3g2 ogv ogm mpg mpeg mpe m2v m2ts mts vob divx',
+    pdf: 'pdf',
+    excel: 'xlsx xlsm xlsb xltx xltm xls xlt xlsm ods ots csv tsv',
+    word: 'docx docm dotx dotm doc dot odt ott rtf'
+  };
+  const map = {};
+  for (const k of Object.keys(T)) T[k].split(' ').forEach(e => { if (e) map[e] = k; });
+  return map;
+  })();
+  return HAWA_EXT_KIND[ext];
+}
+function hawaExtOf(name) {
+  const m = /\.([A-Za-z0-9]{1,8})(?:[?#].*)?$/.exec(String(name || '').trim());
+  return m ? m[1].toLowerCase() : '';
+}
 function mediaKindFrom(mime, name, data) {
-  const m = String(mime || '').toLowerCase();
+  const m = String(mime || '').toLowerCase().split(';')[0].trim();
   const n = String(name || '').toLowerCase();
-  if (m.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(n)) return 'image';
-  if (m.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(n)) return 'audio';
-  if (m.startsWith('video/') || /\.(mp4|webm|mov|mkv)$/i.test(n)) return 'video';
-  if (m === 'application/pdf' || m.includes('pdf') || /\.pdf$/i.test(n)) return 'pdf';
+  const ext = hawaExtOf(n);
+  /* الـ MIME الصريح أول (لو فيه)، وبعدين الامتداد — الامتداد بيغلب لو الـ MIME عام (octet-stream / فاضي) */
+  if (m.startsWith('image/')) return 'image';
+  if (m.startsWith('audio/') || m === 'application/ogg' || m === 'application/x-ogg') return /\.(ogv|ogm)$/.test(n) ? 'video' : 'audio';
+  if (m.startsWith('video/')) return 'video';
+  if (ext && hawaExtKind(ext)) return hawaExtKind(ext);
+  if (m === 'application/pdf' || m.includes('pdf')) return 'pdf';
+  if (m.includes('spreadsheet') || m.includes('ms-excel') || m === 'text/csv' || m === 'text/tab-separated-values' || m === 'application/csv') return 'excel';
+  if (m.includes('wordprocessing') || m.includes('msword') || m === 'application/rtf' || m === 'text/rtf' || m === 'application/vnd.oasis.opendocument.text') return 'word';
   // v256: محتوى الملف أولاً، بعدين الاسم
   if (looksLikeHawaScene(data, name)) return 'scene';
   if (looksLikeHawaAnim(data, name)) return 'anim';
   if (/\.hawa-scene(\.json)?$/i.test(n) || /\.hvscene(\.json)?$/i.test(n)) return 'scene';
   if (/\.hawa-anim(\.json)?$/i.test(n) || (/\.json$/i.test(n) && /(^|[_\-\s.])anim(ation)?([_\-\s.]|$)/i.test(n))) return 'anim';
   if (/\.json$/i.test(n) || m === 'application/json' || m.includes('json')) return 'json';
-  if (/\.(txt|js|hawa|comp)$/i.test(n) || m.startsWith('text/')) return 'file';
   return 'file';
 }
 function mediaKindIcon(kind) {
-  return ({ image: '🖼', audio: '🔊', video: '🎬', pdf: '📄', scene: '🗺', anim: '🎞', json: '📄', file: '📎' })[kind] || '📎';
+  return ({ image: '🖼', audio: '🔊', video: '🎬', pdf: '📄', excel: '📊', word: '📝', scene: '🗺', anim: '🎞', json: '📄', file: '📎' })[kind] || '📎';
 }
 function mediaMatchesAccept(entry, accept) {
   if (!accept || accept === '*/*') return true;
@@ -7828,6 +8196,9 @@ function mediaMatchesAccept(entry, accept) {
   const parts = String(accept).split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
   for (const p of parts) {
     if (p === '*/*' || p === 'file' || p === 'any') return true;
+    if (p === 'excel' || p === 'xlsx' || p === 'spreadsheet') { if (kind === 'excel') return true; }
+    if (p === 'word' || p === 'docx' || p === 'document') { if (kind === 'word') return true; }
+    if (p === 'pdf' && kind === 'pdf') return true;
     if (p === 'scene' && (kind === 'scene' || kind === 'json' || /\.hawa-scene/i.test(name) || /\.json$/i.test(name) || (entry && looksLikeHawaScene(entry.data, name)))) return true;
     if (p === 'anim' && (kind === 'anim' || kind === 'json' || /\.json$/i.test(name))) return true;
     if (p === 'json' && (kind === 'json' || kind === 'scene' || kind === 'anim' || /\.json$/i.test(name) || mime.includes('json'))) return true;
@@ -7838,9 +8209,10 @@ function mediaMatchesAccept(entry, accept) {
       if (p.startsWith('audio') && kind === 'audio') return true;
       if (p.startsWith('video') && kind === 'video') return true;
       if (p.startsWith('text') && (kind === 'file' || kind === 'json' || kind === 'scene' || kind === 'anim')) return true;
-      if (p.startsWith('application') && (kind === 'json' || kind === 'scene' || kind === 'anim' || kind === 'file' || kind === 'pdf')) return true;
+      if (p.startsWith('application') && (kind === 'json' || kind === 'scene' || kind === 'anim' || kind === 'file' || kind === 'pdf' || kind === 'excel' || kind === 'word')) return true;
     } else if (p.startsWith('.')) {
       if (name.toLowerCase().endsWith(p)) return true;
+      if (hawaExtKind(p.slice(1)) && hawaExtKind(p.slice(1)) === kind && !hawaExtOf(name)) return true;
       if (p === '.json' && /\.json$/i.test(name)) return true;
     } else if (mime.toLowerCase() === p || (p.includes('pdf') && kind === 'pdf')) return true;
     else if (p.includes('json') && (kind === 'json' || kind === 'scene' || kind === 'anim' || /\.json$/i.test(name))) return true;
@@ -7850,6 +8222,8 @@ function mediaMatchesAccept(entry, accept) {
   if (t === 'image' || t === 'img' || t === 'texture') return kind === 'image';
   if (t === 'video') return kind === 'video';
   if (t === 'pdf') return kind === 'pdf';
+  if (t === 'excel' || t === 'xlsx' || t === 'spreadsheet') return kind === 'excel';
+  if (t === 'word' || t === 'docx' || t === 'document') return kind === 'word';
   if (t === 'scene') return kind === 'scene' || kind === 'json' || /\.hawa-scene/i.test(name) || /\.json$/i.test(name) || looksLikeHawaScene(entry && entry.data, name);
   if (t === 'anim' || t === 'animation') return kind === 'anim' || kind === 'json';
   if (t === 'json' || t === 'file') return true;
@@ -7884,6 +8258,8 @@ function paramAccept(t) {
   if (t === 'image' || t === 'img' || t === 'texture') return 'image/*';
   if (t === 'video') return 'video/*';
   if (t === 'pdf') return '.pdf,application/pdf';
+  if (t === 'excel' || t === 'xlsx' || t === 'spreadsheet') return MEDIA_ACCEPT_BY_KIND.excel;
+  if (t === 'word' || t === 'docx') return MEDIA_ACCEPT_BY_KIND.word;
   if (t === 'scene') return MEDIA_ACCEPT_BY_KIND.scene;
   if (t === 'anim' || t === 'animation') return MEDIA_ACCEPT_BY_KIND.anim;
   if (t === 'json') return MEDIA_ACCEPT_BY_KIND.json;
@@ -7892,7 +8268,7 @@ function paramAccept(t) {
 }
 function isMediaType(t) {
   t = String(t || '').toLowerCase();
-  return t === 'audio' || t === 'sound' || t === 'image' || t === 'img' || t === 'texture' || t === 'video' || t === 'file' || t === 'media' || t === 'pdf' || t === 'scene' || t === 'anim' || t === 'animation' || t === 'json';
+  return t === 'audio' || t === 'sound' || t === 'image' || t === 'img' || t === 'texture' || t === 'video' || t === 'file' || t === 'media' || t === 'pdf' || t === 'excel' || t === 'xlsx' || t === 'spreadsheet' || t === 'word' || t === 'docx' || t === 'scene' || t === 'anim' || t === 'animation' || t === 'json';
 }
 function isKeyType(t) {
   t = String(t || '').toLowerCase();
@@ -7901,13 +8277,95 @@ function isKeyType(t) {
 /* ===== بارامتر «اختيار كائن» (V234) — type:'object' =====
    زرار بيفتح نافذة بحث بكائنات المشهد، والاختيار بيكتب اسم الكائن في البارامتر (القيمة = اسم الكائن).
    الاختيار بيظهر في مصادر الكائن المختار (مشتق) ويعلّمه كـ«مبرمج» — من غير ما يغيّر ربط السكربت وقت التشغيل. */
+function isMultiObjParamType(t) {
+  const x = String(t || '').toLowerCase();
+  return x === 'objects' || x === 'multiobject' || x === 'multiobjects' || x === 'objectlist' || x === 'objs' || x === 'multi_object' || x === 'multiselect';
+}
 function isObjectParamType(t) {
   const x = String(t || '').toLowerCase();
-  return x === 'object' || x === 'obj' || x === 'pickobject';
+  return x === 'object' || x === 'obj' || x === 'pickobject' || x === 'group' || isMultiObjParamType(x);
+}
+/* v2.89.93: بارامتر «تحديد كائنات» (type:'objects') — القيمة نص JSON فيه مصفوفة أسماء: ["ارض 1","group:مبنى"] */
+function multiObjNames(val) {
+  if (Array.isArray(val)) return val.map(x => String(x == null ? '' : x).trim()).filter(Boolean);
+  if (typeof val !== 'string') return null;
+  const t = val.trim();
+  if (t.charAt(0) !== '[') return null;
+  try {
+    const a = JSON.parse(t);
+    if (Array.isArray(a)) return a.map(x => String(x == null ? '' : x).trim()).filter(Boolean);
+  } catch (_) {}
+  return null;
+}
+function multiObjStore(names) {
+  const seen = new Set(), out = [];
+  for (const n of (names || [])) { const k = String(n == null ? '' : n).trim(); if (k && !seen.has(k)) { seen.add(k); out.push(k); } }
+  return out.length ? JSON.stringify(out) : '';
+}
+/* أي قيمة بارامتر كائن (اسم واحد أو قائمة) → مصفوفة أسماء */
+function refNamesOf(val) {
+  const m = multiObjNames(val);
+  if (m) return m;
+  const s = (val == null) ? '' : String(val).trim();
+  return s ? [s] : [];
+}
+/* v2.89.88: المجموعات في «اختيار كائن» — القيمة 'group:<اسم المجموعة>' */
+const GROUP_PREFIX = 'group:';
+function isGroupParamType(t) { return String(t || '').toLowerCase() === 'group'; }
+function groupByRef(ref) {
+  let n = String(ref == null ? '' : ref).trim();
+  if (n.startsWith(GROUP_PREFIX)) n = n.slice(GROUP_PREFIX.length).trim();
+  return n ? (S.groups || []).find(g => String(g.name).trim() === n) || null : null;
+}
+function groupPickCandidates() {
+  return (S.groups || []).filter(g => g && g.name).map(g => ({ name: GROUP_PREFIX + g.name, label: g.name, type: 'group', count: grpMembersDeep(g.id).length }));
+}
+/* كائن «مجموعة» للسكربتات: position = مركز الأعضاء، وتغييره بيحرّكهم كلهم */
+function groupEntry(ref, findMember) {
+  /* v2.89.93: قائمة كائنات (type:'objects') — نفس شكل المجموعة لكن الأعضاء هم الأسماء المحددة بالظبط */
+  const multi = multiObjNames(ref);
+  let g = null, members;
+  if (multi) {
+    const seen = new Set(); members = [];
+    const addM = m => { if (m && !seen.has(m)) { seen.add(m); members.push(m); } };
+    for (const nm of multi) {
+      if (nm.startsWith(GROUP_PREFIX)) {
+        const gg = groupByRef(nm);
+        if (gg) grpMembersDeep(gg.id).map(id => OBJ.get(id)).filter(o => o && !o.hidden).forEach(o => addM(findMember(o.name)));
+      } else addM(findMember(nm));
+    }
+    g = { name: multi.length === 1 ? multi[0] : ('[' + multi.length + ' كائنات]') };
+  } else {
+    g = groupByRef(ref); if (!g) return null;
+    members = grpMembersDeep(g.id).map(id => OBJ.get(id)).filter(o => o && !o.hidden)
+      .map(o => findMember(o.name)).filter(Boolean);
+  }
+  const meshes = members.map(m => m.mesh).filter(Boolean);
+  const center = a => meshes.length ? meshes.reduce((t, m) => t + m.position[a], 0) / meshes.length : 0;
+  const position = new T.Vector3();
+  ['x', 'y', 'z'].forEach(a => Object.defineProperty(position, a, {
+    enumerable: true, configurable: true,
+    get: () => center(a),
+    set: v => { const d = v - center(a); if (isFinite(d)) meshes.forEach(m => { m.position[a] += d; m.updateMatrix(); }); }
+  }));
+  const each = fn => { members.forEach(m => { try { fn(m); } catch (_) {} }); };
+  return {
+    name: g.name, type: 'group', isGroup: true, isMulti: !!multi, count: members.length, members, meshes, position,
+    each,
+    hide() { meshes.forEach(m => { m.visible = false; }); },
+    show() { meshes.forEach(m => { m.visible = true; }); },
+    setColor(hex) { each(m => m.setColor && m.setColor(hex)); },
+    rotateY(rad) {
+      const c = new T.Vector3(center('x'), center('y'), center('z')), up = new T.Vector3(0, 1, 0);
+      meshes.forEach(m => { m.position.sub(c).applyAxisAngle(up, rad).add(c); m.rotateOnWorldAxis(up, rad); m.updateMatrix(); });
+    },
+    dist() { return members.length ? Math.min(...members.map(m => m.dist ? m.dist() : 9999)) : 9999; }
+  };
 }
 /** كائنات المشهد اللي تنفع تتختار (مستبعد المولّدات زي respawn) */
-function objPickCandidates() {
-  return (S.objs || []).filter(o => o && o.name && o.type !== 'respawn' && o.type !== 'online_spawn');
+function objPickCandidates(groupsOnly) {
+  const objs = groupsOnly ? [] : (S.objs || []).filter(o => o && o.name && o.type !== 'respawn' && o.type !== 'online_spawn');
+  return groupPickCandidates().concat(objs);
 }
 /** تطبيع للبحث: حالة الحروف + التشكيل + توحيد أ/إ/آ وة/ه وى/ي + المسافات */
 function objPickNorm(s) {
@@ -7928,15 +8386,33 @@ function objPickFilter(list, q) {
   const want = objPickNorm(q);
   if (!want) return list.slice();
   return list.filter(o => {
-    const nm = objPickNorm(o.name);
-    const tp = objPickNorm((DEF[o.type] && DEF[o.type].n) || o.type || '');
+    const nm = objPickNorm(o.label || o.name);
+    const tp = objPickNorm(o.type === 'group' ? 'مجموعة group' : ((DEF[o.type] && DEF[o.type].n) || o.type || ''));
     return nm.indexOf(want) >= 0 || tp.indexOf(want) >= 0;
   });
+}
+/** هل الاسم (كائن أو group:اسم) موجود في المشهد؟ */
+function objRefExists(n) {
+  n = String(n || '');
+  return (S.objs || []).some(x => x && x.name === n) || (n.startsWith(GROUP_PREFIX) && !!groupByRef(n));
+}
+function objRefMissing(cur) {
+  const m = multiObjNames(cur);
+  if (m) return m.some(n => !objRefExists(n));
+  return !!cur && !objRefExists(cur);
 }
 /** شكل الزرار: أيقونة + اسم، أو placeholder، أو تحذير لو الكائن اتمسح/اتغيّر اسمه */
 function objPickLabelHtml(name) {
   const cur = String(name || '');
-  if (!cur) return '<span class="obj-pick-ph">اختار كائن من المشهد…</span>';
+  const _mn = multiObjNames(cur);
+  if (_mn) {
+    if (!_mn.length) return '<span class="obj-pick-ph">حدد الكائنات…</span>';
+    const ok = _mn.filter(n => objRefExists(n)).length, bad = _mn.length - ok;
+    const preview = _mn.slice(0, 2).map(n => n.replace(GROUP_PREFIX, '📁 ')).join('، ') + (_mn.length > 2 ? '…' : '');
+    return '<span class="obj-pick-ic">☑</span><span class="obj-pick-nm">' + _mn.length + ' كائنات · ' + esc(preview) + '</span>' + (bad ? '<span class="obj-pick-miss" title="كائنات مش موجودة في المشهد">⚠ ' + bad + '</span>' : '');
+  }
+  if (!cur) return '<span class="obj-pick-ph">اختار كائن أو مجموعة من المشهد…</span>';
+  if (cur.startsWith(GROUP_PREFIX) && groupByRef(cur)) return '<span class="obj-pick-ic">📁</span><span class="obj-pick-nm">' + esc(cur.slice(GROUP_PREFIX.length)) + '</span>';
   const ob = (S.objs || []).find(x => x && x.name === cur);
   if (!ob) return '<span class="obj-pick-miss">⚠ ' + esc(cur) + ' (مش موجود)</span>';
   const d = DEF[ob.type] || {};
@@ -8070,6 +8546,8 @@ function parseVec3(v) {
    type:'select' + options:[...]  → قائمة اختيار (نصوص أو {value,label})
    Game.paramKind(key) → 'video' | 'audio' | 'image' | 'pdf' | 'file' | null */
 const MEDIA_ACCEPT_BY_KIND = {
+  excel: '.xlsx,.xlsm,.xls,.ods,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv',
+  word: '.docx,.doc,.odt,.rtf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/rtf',
   image: 'image/*',
   audio: 'audio/*',
   video: 'video/*',
@@ -8079,8 +8557,8 @@ const MEDIA_ACCEPT_BY_KIND = {
   json: '.json,application/json,text/plain',
   file: '*/*,.json,.txt,.js,.hawa,application/json,text/plain'
 };
-const MEDIA_KIND_LABEL = { image: 'صورة', audio: 'صوت', video: 'فيديو', pdf: 'PDF', scene: 'مشهد', anim: 'أنيميشن', json: 'JSON', file: 'ملف' };
-const MEDIA_KIND_ALIAS = { sound: 'audio', music: 'audio', img: 'image', texture: 'image', movie: 'video' };
+const MEDIA_KIND_LABEL = { image: 'صورة', audio: 'صوت', video: 'فيديو', pdf: 'PDF', excel: 'Excel', word: 'Word', scene: 'مشهد', anim: 'أنيميشن', json: 'JSON', file: 'ملف' };
+const MEDIA_KIND_ALIAS = { sound: 'audio', music: 'audio', img: 'image', texture: 'image', movie: 'video', xlsx: 'excel', xls: 'excel', xlsm: 'excel', spreadsheet: 'excel', csv: 'excel', docx: 'word', doc: 'word', rtf: 'word', document: 'word' };
 function isSelectType(t) { t = String(t || '').toLowerCase(); return t === 'select' || t === 'enum' || t === 'choice'; }
 /** عنوان قسم في لوحة البارامترات — عرض فقط، مش قيمة قابلة للتعديل */
 function isParamSectionType(t) {
@@ -8129,6 +8607,8 @@ function paramKindsFor(e, p) {
   if (t === 'video') return ['video'];
   if (t === 'image' || t === 'img' || t === 'texture') return ['image'];
   if (t === 'pdf') return ['pdf'];
+  if (t === 'excel' || t === 'xlsx' || t === 'spreadsheet') return ['excel'];
+  if (t === 'word' || t === 'docx') return ['word'];
   return null;
 }
 function mediaValueKind(v) {
@@ -8184,10 +8664,11 @@ function paramRow(o, k, label, e) {
   } else if (isObjectParamType(ty)) {
     /* بارامتر اختيار كائن: input مخفي فيه الاسم (كل المعالجات الموجودة بتقراه زي أي بارامتر) + زرار بحث */
     const cur = v == null ? '' : String(v);
-    const missing = !!cur && !(S.objs || []).some(x => x && x.name === cur);
+    const missing = objRefMissing(cur);
+    const isMulti = isMultiObjParamType(ty);
     inp = `<input type="text" data-p="${k}" value="${esc(cur)}" hidden>`
       + `<span class="obj-pick-wrap">`
-      + `<button type="button" class="obj-pick-btn${missing ? ' is-missing' : ''}" data-obj-pick="${k}" title="اختيار كائن من المشهد بالبحث">`
+      + `<button type="button" class="obj-pick-btn${missing ? ' is-missing' : ''}" data-obj-pick="${k}" data-obj-groups="${isGroupParamType(ty) ? 1 : ''}" data-obj-multi="${isMulti ? 1 : ''}" title="${isMulti ? 'حدد الكائنات (تشيك بوكس) — بحث' : 'اختيار كائن من المشهد بالبحث'}">`
       + `<span class="obj-pick-lbl-box">${objPickLabelHtml(cur)}</span><span class="obj-pick-go">🔍</span></button>`
       + (cur ? `<button type="button" class="media-clr" data-obj-pick-clr="${k}" title="مسح الاختيار">×</button>` : '')
       + `</span>`;
@@ -8240,6 +8721,7 @@ function applyParamValue(o, key, raw, schemaEntry, axis) {
     o.p[key] = arr;
   } else if (ty === 'boolean' || typeof o.p[key] === 'boolean') o.p[key] = !!raw;
   else if (ty === 'color') o.p[key] = String(raw);
+  else if (isMultiObjParamType(ty)) { const mm = multiObjNames(raw); o.p[key] = mm ? multiObjStore(mm) : (raw == null || raw === '' ? '' : multiObjStore([String(raw)])); }
   else if (isObjectParamType(ty)) o.p[key] = raw == null ? '' : String(raw);
   else if (isSelectType(ty) || isKeyType(ty)) o.p[key] = raw == null ? '' : String(raw);
   else if (ty === 'text' || ty === 'string' || isMediaType(ty)) o.p[key] = raw;
@@ -8271,38 +8753,64 @@ function objPickClose() {
 function objPickRender() {
   if (!_objPickOv || !_objPick) return;
   const qEl = _objPickOv.querySelector('.objpick-q');
-  const list = objPickCandidates();
+  const list = objPickCandidates(_objPick.groupsOnly);
   const dup = objPickDupNames(list);
   const items = objPickFilter(list, qEl ? qEl.value : '');
   _objPick.items = items;
   if (_objPick.active >= items.length) _objPick.active = Math.max(0, items.length - 1);
   if (_objPick.active < 0) _objPick.active = 0;
   const box = _objPickOv.querySelector('.objpick-list');
+  const _keepTop = box.scrollTop;
+  const multi = !!_objPick.multi;
+  _objPickOv.classList.toggle('is-multi', multi);
   box.innerHTML = items.length ? items.map((o, i) => {
     const d = DEF[o.type] || {};
-    const cls = 'objpick-item' + (i === _objPick.active ? ' is-active' : '') + (o.name === _objPick.cur ? ' is-cur' : '');
-    return '<button type="button" class="' + cls + '" data-i="' + i + '" role="option">'
-      + '<span class="objpick-ic">' + (d.i || '🔹') + '</span>'
-      + '<span class="objpick-nm">' + esc(o.name) + '</span>'
-      + '<em class="objpick-tp">' + esc(d.n || o.type || '') + '</em>'
+    const checked = multi && _objPick.sel.has(String(o.name));
+    const cls = 'objpick-item' + (i === _objPick.active ? ' is-active' : '') + (!multi && o.name === _objPick.cur ? ' is-cur' : '') + (checked ? ' is-checked' : '');
+    return '<button type="button" class="' + cls + '" data-i="' + i + '" role="' + (multi ? 'checkbox' : 'option') + '"' + (multi ? ' aria-checked="' + (checked ? 'true' : 'false') + '"' : '') + '>'
+      + (multi ? '<span class="objpick-cb" aria-hidden="true">' + (checked ? '☑' : '☐') + '</span>' : '')
+      + '<span class="objpick-ic">' + (o.type === 'group' ? '📁' : (d.i || '🔹')) + '</span>'
+      + '<span class="objpick-nm">' + esc(o.label || o.name) + '</span>'
+      + '<em class="objpick-tp">' + esc(o.type === 'group' ? 'مجموعة · ' + o.count : (d.n || o.type || '')) + '</em>'
       + (o.hidden ? '<b class="objpick-warn" title="الكائن مخفي — مش هيتلاقى وقت التشغيل">👁 مخفي</b>' : '')
       + (dup.has(String(o.name)) ? '<b class="objpick-warn" title="اسم مكرر — Game.find بياخد واحد بس">⚠ مكرر</b>' : '')
-      + (o.name === _objPick.cur ? '<b class="objpick-ok">✓</b>' : '')
+      + (!multi && o.name === _objPick.cur ? '<b class="objpick-ok">✓</b>' : '')
       + '</button>';
   }).join('') : '<p class="objpick-empty">مفيش كائن بالاسم ده في المشهد</p>';
   const cnt = _objPickOv.querySelector('.objpick-cnt');
-  if (cnt) cnt.textContent = items.length + ' من ' + list.length + ' كائن';
+  if (cnt) cnt.textContent = multi
+    ? ('محدد ' + _objPick.sel.size + ' · المعروض ' + items.length + ' من ' + list.length)
+    : (items.length + ' من ' + list.length + ' كائن');
+  const doneB = _objPickOv.querySelector('[data-objpick-done]');
+  if (doneB) doneB.textContent = 'تم ✓ (' + (_objPick.sel ? _objPick.sel.size : 0) + ')';
+  if (multi) box.scrollTop = _keepTop;
   const act = box.querySelector('.objpick-item.is-active');
-  if (act && act.scrollIntoView) { try { act.scrollIntoView({ block: 'nearest' }); } catch (_) {} }
+  if (act && act.scrollIntoView && !multi) { try { act.scrollIntoView({ block: 'nearest' }); } catch (_) {} }
+}
+/* تأكيد التحديد المتعدد: بنحفظ بس اللي لسه موجود في المشهد */
+function objPickConfirmMulti() {
+  if (!_objPick || !_objPick.multi) return;
+  const cb = _objPick.onPick;
+  const exist = new Set(objPickCandidates(false).map(o => String(o.name)));
+  const names = Array.from(_objPick.sel).filter(n => exist.has(n));
+  objPickClose();
+  if (cb) cb(multiObjStore(names));
 }
 function objPickChoose(i) {
   if (!_objPick) return;
   const o = _objPick.items[i]; if (!o) return;
+  if (_objPick.multi) {
+    const nm = String(o.name);
+    if (_objPick.sel.has(nm)) _objPick.sel.delete(nm); else _objPick.sel.add(nm);
+    _objPick.active = i;
+    objPickRender();
+    return;
+  }
   const cb = _objPick.onPick;
   objPickClose();
   if (cb) cb(String(o.name));
 }
-function objPickOpen(curName, onPick) {
+function objPickOpen(curName, onPick, groupsOnly, multi) {
   if (!_objPickOv) {
     _objPickOv = document.createElement('div');
     _objPickOv.id = 'objPickOv';
@@ -8313,12 +8821,20 @@ function objPickOpen(curName, onPick) {
       + '<input type="search" class="objpick-q" placeholder="ابحث بالاسم أو النوع…" autocomplete="off" spellcheck="false">'
       + '<div class="objpick-list" role="listbox"></div>'
       + '<div class="objpick-ft"><span class="objpick-cnt"></span><button type="button" class="objpick-none" data-objpick-none title="يفضّي البارامتر">بدون كائن</button></div>'
+      + '<div class="objpick-ft objpick-mft"><button type="button" class="objpick-mini" data-objpick-all title="يحدد كل الكائنات المعروضة حاليًا (حسب البحث)">تحديد المعروض</button><button type="button" class="objpick-mini" data-objpick-clear title="يشيل التحديد من المعروض">إلغاء المعروض</button><button type="button" class="objpick-mini" data-objpick-clearall title="يمسح كل التحديد">مسح الكل</button><button type="button" class="objpick-done" data-objpick-done>تم ✓</button></div>'
       + '</div>';
     document.body.appendChild(_objPickOv);
     _objPickOv.addEventListener('click', e => {
       if (e.target === _objPickOv || (e.target.closest && e.target.closest('[data-objpick-close]'))) { objPickClose(); return; }
       if (e.target.closest && e.target.closest('[data-objpick-none]')) {
         const cb = _objPick && _objPick.onPick; objPickClose(); if (cb) cb(''); return;
+      }
+      if (_objPick && _objPick.multi) {
+        const T2 = e.target.closest ? e.target : null;
+        if (T2 && T2.closest('[data-objpick-done]')) { objPickConfirmMulti(); return; }
+        if (T2 && T2.closest('[data-objpick-all]')) { (_objPick.items || []).forEach(o => _objPick.sel.add(String(o.name))); objPickRender(); return; }
+        if (T2 && T2.closest('[data-objpick-clear]')) { (_objPick.items || []).forEach(o => _objPick.sel.delete(String(o.name))); objPickRender(); return; }
+        if (T2 && T2.closest('[data-objpick-clearall]')) { _objPick.sel.clear(); objPickRender(); return; }
       }
       const it = e.target.closest && e.target.closest('.objpick-item');
       if (it) objPickChoose(+it.dataset.i);
@@ -8334,16 +8850,21 @@ function objPickOpen(curName, onPick) {
         if (n) { _objPick.active = (_objPick.active + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; objPickRender(); }
         return;
       }
-      if (e.key === 'Enter') { e.preventDefault(); objPickChoose(_objPick.active); }
+      if (e.key === 'Enter') { e.preventDefault(); if (_objPick.multi && (e.ctrlKey || e.metaKey)) objPickConfirmMulti(); else objPickChoose(_objPick.active); }
     });
   }
-  _objPick = { onPick: onPick, cur: String(curName || ''), items: [], active: 0 };
+  _objPick = { onPick: onPick, cur: String(curName || ''), items: [], active: 0, groupsOnly: !!groupsOnly, multi: !!multi, sel: new Set(multi ? refNamesOf(curName) : []) };
   const qEl = _objPickOv.querySelector('.objpick-q');
   qEl.value = '';
+  const ttl = _objPickOv.querySelector('.objpick-hd h4');
+  if (ttl) ttl.innerHTML = multi ? '<span>☑</span> حدد الكائنات' : '<span>🎯</span> اختيار كائن من المشهد';
+  qEl.placeholder = multi ? 'ابحث في الكائنات ثم علّم المربعات…' : 'ابحث بالاسم أو النوع…';
   _objPickOv.hidden = false;
   objPickRender();
-  const idx = _objPick.items.findIndex(o => o.name === _objPick.cur);
-  if (idx >= 0) { _objPick.active = idx; objPickRender(); }
+  if (!multi) {
+    const idx = _objPick.items.findIndex(o => o.name === _objPick.cur);
+    if (idx >= 0) { _objPick.active = idx; objPickRender(); }
+  }
   setTimeout(() => { try { qEl.focus(); } catch (_) {} }, 0);
 }
 /* الزرار في أي لوحة بارامترات (الكائن / حفظ التقدم / السكربت): الاختيار بيكتب في الـ input المخفي
@@ -8366,7 +8887,7 @@ function objPickDelegate(e) {
     const lb = row.querySelector('.obj-pick-lbl-box');
     if (lb) lb.innerHTML = objPickLabelHtml(name);
     const b = row.querySelector('.obj-pick-btn');
-    if (b) b.classList.toggle('is-missing', !!name && !(S.objs || []).some(x => x && x.name === name));
+    if (b) b.classList.toggle('is-missing', objRefMissing(name));
     /* زرار × بيتظهر/يختفي حسب وجود اختيار (الرسم الأول ممكن يكون من غير اختيار) */
     const key = inp.dataset.p;
     let clrBtn = row.querySelector('[data-obj-pick-clr]');
@@ -8378,10 +8899,18 @@ function objPickDelegate(e) {
     try { inspect(); } catch (_) {}
   };
   if (clr) { apply(''); tip('اتشال الكائن من البارامتر'); return; }
+  if (btn.dataset.objMulti) {
+    objPickOpen(inp.value, (val) => {
+      apply(val);
+      const n = refNamesOf(val).length;
+      tip(n ? '☑ اتحددت ' + n + ' كائنات' : 'اتشالت كل الكائنات من البارامتر');
+    }, false, true);
+    return;
+  }
   objPickOpen(inp.value, (name) => {
     apply(name);
-    tip(name ? '🎯 اتختار: ' + name + ' — اتسجّل في مصادره' : 'اتشال الكائن من البارامتر');
-  });
+    tip(name ? '🎯 اتختار: ' + name.replace(GROUP_PREFIX, 'مجموعة ') : 'اتشال الكائن من البارامتر');
+  }, !!btn.dataset.objGroups);
 }
 document.addEventListener('click', objPickDelegate, false);
 /** تخزين بيانات ملفاتي في IndexedDB — مستقل عن localStorage الـ lean */
@@ -8510,26 +9039,85 @@ const MediaBlobDB = {
   }
 };
 
+var HAWA_EXT_MIME = {
+  png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg', jpe:'image/jpeg', jfif:'image/jpeg', gif:'image/gif', webp:'image/webp', bmp:'image/bmp', svg:'image/svg+xml', ico:'image/x-icon', avif:'image/avif', apng:'image/apng', tif:'image/tiff', tiff:'image/tiff', heic:'image/heic', heif:'image/heif',
+  mp3:'audio/mpeg', wav:'audio/wav', wave:'audio/wav', ogg:'audio/ogg', oga:'audio/ogg', opus:'audio/ogg', m4a:'audio/mp4', aac:'audio/aac', flac:'audio/flac', wma:'audio/x-ms-wma', aif:'audio/aiff', aiff:'audio/aiff', mid:'audio/midi', midi:'audio/midi', amr:'audio/amr', weba:'audio/webm',
+  mp4:'video/mp4', m4v:'video/mp4', webm:'video/webm', mov:'video/quicktime', mkv:'video/x-matroska', avi:'video/x-msvideo', wmv:'video/x-ms-wmv', flv:'video/x-flv', '3gp':'video/3gpp', '3g2':'video/3gpp2', ogv:'video/ogg', mpg:'video/mpeg', mpeg:'video/mpeg',
+  pdf:'application/pdf',
+  xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xlsm:'application/vnd.ms-excel.sheet.macroEnabled.12', xls:'application/vnd.ms-excel', ods:'application/vnd.oasis.opendocument.spreadsheet', csv:'text/csv', tsv:'text/tab-separated-values',
+  docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc:'application/msword', odt:'application/vnd.oasis.opendocument.text', rtf:'application/rtf',
+  json:'application/json', txt:'text/plain'
+};
+function hawaDefaultMime(name, kind) {
+  const e = hawaExtOf(name);
+  if (e && HAWA_EXT_MIME[e]) return HAWA_EXT_MIME[e];
+  return '';
+}
 /* v2.89.42: تعرّف على نوع الملف من محتواه (magic bytes) — أندرويد كتير بيرجّع file.type فاضي أو من غير امتداد */
 function sniffMediaFromDataUrl(du) {
   try {
     if (typeof du !== 'string' || du.slice(0, 5) !== 'data:') return null;
     const c = du.indexOf(','); if (c < 0 || !/;base64/i.test(du.slice(0, c))) return null;
-    const bin = atob(du.slice(c + 1, c + 1 + 64).replace(/[^A-Za-z0-9+/]/g, '').slice(0, 64 - (64 % 4)));
+    const bin = atob(du.slice(c + 1, c + 1 + 96).replace(/[^A-Za-z0-9+/]/g, '').slice(0, 96 - (96 % 4)));
     const b = []; for (let i = 0; i < bin.length; i++) b.push(bin.charCodeAt(i));
     const at = (o, str) => str.split('').every((ch, i) => b[o + i] === ch.charCodeAt(0));
     if (b[0] === 0x89 && at(1, 'PNG')) return { kind: 'image', mime: 'image/png' };
     if (b[0] === 0xFF && b[1] === 0xD8) return { kind: 'image', mime: 'image/jpeg' };
     if (at(0, 'GIF8')) return { kind: 'image', mime: 'image/gif' };
     if (at(0, 'RIFF') && at(8, 'WEBP')) return { kind: 'image', mime: 'image/webp' };
-    if (at(0, 'BM')) return { kind: 'image', mime: 'image/bmp' };
+    if (at(0, 'BM') && b[6] === 0 && b[7] === 0) return { kind: 'image', mime: 'image/bmp' };
+    if ((b[0] === 0x49 && b[1] === 0x49 && b[2] === 0x2A && b[3] === 0) || (b[0] === 0x4D && b[1] === 0x4D && b[2] === 0 && b[3] === 0x2A)) return { kind: 'image', mime: 'image/tiff' };
+    if (b[0] === 0 && b[1] === 0 && b[2] === 1 && b[3] === 0) return { kind: 'image', mime: 'image/x-icon' };
+    if (at(4, 'ftypavif') || at(4, 'ftypavis')) return { kind: 'image', mime: 'image/avif' };
+    if (at(4, 'ftypheic') || at(4, 'ftypheix') || at(4, 'ftypmif1') || at(4, 'ftypmsf1')) return { kind: 'image', mime: 'image/heic' };
     if (at(0, 'RIFF') && at(8, 'WAVE')) return { kind: 'audio', mime: 'audio/wav' };
-    if (at(0, 'ID3') || (b[0] === 0xFF && (b[1] & 0xE0) === 0xE0)) return { kind: 'audio', mime: 'audio/mpeg' };
+    if (at(0, 'RIFF') && at(8, 'AVI ')) return { kind: 'video', mime: 'video/x-msvideo' };
+    if (at(0, 'ID3') || (b[0] === 0xFF && (b[1] & 0xE0) === 0xE0 && ((b[1] >> 1) & 3) !== 0)) return { kind: 'audio', mime: 'audio/mpeg' };
+    if (b[0] === 0xFF && (b[1] & 0xF6) === 0xF0) return { kind: 'audio', mime: 'audio/aac' };
     if (at(0, 'OggS')) return { kind: 'audio', mime: 'audio/ogg' };
     if (at(0, 'fLaC')) return { kind: 'audio', mime: 'audio/flac' };
-    if (at(4, 'ftyp')) return { kind: /M4A|mp4a/.test(String.fromCharCode.apply(null, b.slice(8, 12))) ? 'audio' : 'video', mime: /M4A/.test(String.fromCharCode.apply(null, b.slice(8, 12))) ? 'audio/mp4' : 'video/mp4' };
+    if (at(0, 'MThd')) return { kind: 'audio', mime: 'audio/midi' };
+    if (at(0, 'FORM') && (at(8, 'AIFF') || at(8, 'AIFC'))) return { kind: 'audio', mime: 'audio/aiff' };
+    if (at(0, '#!AMR')) return { kind: 'audio', mime: 'audio/amr' };
+    if (b[0] === 0x30 && b[1] === 0x26 && b[2] === 0xB2 && b[3] === 0x75) return { kind: 'video', mime: 'video/x-ms-wmv' }; /* ASF: wmv/wma */
+    if (at(0, 'FLV')) return { kind: 'video', mime: 'video/x-flv' };
+    if (b[0] === 0 && b[1] === 0 && b[2] === 1 && (b[3] === 0xBA || b[3] === 0xB3)) return { kind: 'video', mime: 'video/mpeg' };
+    if (at(4, 'ftyp')) {
+      const br = String.fromCharCode.apply(null, b.slice(8, 12));
+      if (/^(M4A |M4B |mp4a)/.test(br)) return { kind: 'audio', mime: 'audio/mp4' };
+      if (/^qt/.test(br)) return { kind: 'video', mime: 'video/quicktime' };
+      if (/^3g/.test(br)) return { kind: 'video', mime: 'video/3gpp' };
+      return { kind: 'video', mime: 'video/mp4' };
+    }
     if (b[0] === 0x1A && b[1] === 0x45 && b[2] === 0xDF && b[3] === 0xA3) return { kind: 'video', mime: 'video/webm' };
     if (at(0, '%PDF')) return { kind: 'pdf', mime: 'application/pdf' };
+    if (at(0, '{\\rtf')) return { kind: 'word', mime: 'application/rtf' };
+  } catch (_) {}
+  return null;
+}
+/* v2.89.83: ملفات Office الحديثة (docx/xlsx/ods/odt) كلها zip — نفتحه ونبص جواه عشان نعرف النوع الحقيقي
+   (مهم لما الجهاز يرجّع MIME فاضي أو الامتداد ناقص/غلط). كمان OLE2 (doc/xls القديمة) بنفرّق بينهم من اسم الستريم. */
+async function sniffOfficeBytes(u) {
+  try {
+    if (!u || u.length < 8) return null;
+    if (u[0] === 0x50 && u[1] === 0x4B && typeof JSZip !== 'undefined') {
+      const z = await JSZip.loadAsync(u);
+      if (z.file('word/document.xml')) return { kind: 'word', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx' };
+      if (z.file('xl/workbook.xml')) return { kind: 'excel', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx' };
+      const mt = z.file('mimetype');
+      if (mt) {
+        const t = (await mt.async('string')).trim();
+        if (/opendocument\.text/.test(t)) return { kind: 'word', mime: t, ext: 'odt' };
+        if (/opendocument\.spreadsheet/.test(t)) return { kind: 'excel', mime: t, ext: 'ods' };
+      }
+      return null;
+    }
+    if (u[0] === 0xD0 && u[1] === 0xCF && u[2] === 0x11 && u[3] === 0xE0) {
+      const head = hawaBytesLatin(u.subarray(0, Math.min(u.length, 4096 * 64)));
+      const wide = (t) => head.indexOf(t.split('').join('\u0000')) >= 0;
+      if (wide('WordDocument')) return { kind: 'word', mime: 'application/msword', ext: 'doc' };
+      if (wide('Workbook') || wide('Book')) return { kind: 'excel', mime: 'application/vnd.ms-excel', ext: 'xls' };
+    }
   } catch (_) {}
   return null;
 }
@@ -8547,21 +9135,32 @@ function storeMediaFile(file, cb, onProgress, folderId) {
       } else if (onProgress) onProgress(null, file);
     } catch (_) {}
   };
-  reader.onload = () => {
-    const id = 'm' + (S.mid++);
-    if (!S.media) S.media = {};
-    if (!Array.isArray(S.mediaOrder)) S.mediaOrder = [];
+  reader.onload = async () => {
     let kind = mediaKindFrom(file.type, file.name, reader.result);
     let fmime = file.type || '';
     let rdata = reader.result;
     if (kind === 'file' || !fmime || /octet-stream/i.test(fmime)) {
       const sn = sniffMediaFromDataUrl(rdata);
-      if (sn) {
+      if (sn && (kind === 'file' || !fmime || /octet-stream/i.test(fmime)) && (kind === 'file' || kind === sn.kind)) {
         kind = sn.kind; fmime = sn.mime;
-        const cc = rdata.indexOf(',');
-        rdata = 'data:' + sn.mime + ';base64' + rdata.slice(cc);
       }
     }
+    /* v2.89.83: Office (docx/xlsx/ods/odt/doc/xls) من محتوى الملف لو الاسم/النوع مش كفاية */
+    if (kind === 'file' && file.size < 40 * 1024 * 1024) {
+      try {
+        const so = await sniffOfficeBytes(hawaDataUrlBytes(rdata));
+        if (so) { kind = so.kind; fmime = so.mime; }
+      } catch (_) {}
+    }
+    /* MIME افتراضي مظبوط — بعض الأجهزة (أندرويد/ويندوز) بترجّع file.type فاضي */
+    if (!fmime || /octet-stream/i.test(fmime)) { const dm = hawaDefaultMime(file.name, kind); if (dm) fmime = dm; }
+    if (rdata.slice(0, 5) === 'data:') {
+      const cc = rdata.indexOf(',');
+      if (cc > 0 && fmime) rdata = 'data:' + fmime + (/;base64/i.test(rdata.slice(0, cc)) ? ';base64' : '') + rdata.slice(cc);
+    }
+    const id = nextMediaId();
+    if (!S.media) S.media = {};
+    if (!Array.isArray(S.mediaOrder)) S.mediaOrder = [];
     S.media[id] = {
       name: file.name || id,
       mime: fmime || (kind === 'scene' || kind === 'anim' || kind === 'json' ? 'application/json' : 'application/octet-stream'),
@@ -8616,6 +9215,7 @@ function mediaUsages(id) {
   for (const o of (S.objs || [])) if (used(o.p)) out.push(o.name || ('كائن ' + o.id));
   for (const s of (S.scripts || [])) if (used(s.p)) out.push(s.name || ('سكربت ' + s.id));
   for (const d of (S.sdefs || [])) if (used(d.p)) out.push(d.name || ('كائن برمجي ' + d.id));
+  for (const s of (S.progressScripts || [])) if (used(s.p)) out.push(s.name || ('ملف تقدم ' + s.id));
   return out;
 }
 function waitPreviewClosed() {
@@ -8661,6 +9261,8 @@ async function deleteMediaFile(id, opts) {
   for (const o of (S.objs || [])) clearRef(o.p);
   for (const s of (S.scripts || [])) clearRef(s.p);
   for (const d of (S.sdefs || [])) clearRef(d.p);
+  for (const s of (S.progressScripts || [])) clearRef(s.p);
+  for (const s of (S.vrFiles || [])) clearRef(s.p);
   delete S.media[id];
   try { MediaBlobDB.del(id); } catch (_) {}
   try { delete MF_THUMB_CACHE[id]; } catch (_) {}
@@ -10043,8 +10645,14 @@ const MyFilesUI = {
     return this.uploadFilesToFolder(fileList, this.cwd || null);
   },
   async uploadFilesToFolder(fileList, folderId) {
-    const files = Array.from(fileList || []);
-    if (!files.length) return;
+    const all = Array.from(fileList || []);
+    if (!all.length) return;
+    /* v2.89.87: كل الامتدادات ظاهرة وقت الاختيار — بس البرامج التنفيذية وصور الأقراص والملفات الضخمة ما تترفعش */
+    const BLOCKED = /\.(exe|msi|msix|dll|sys|drv|bat|cmd|com|scr|pif|cpl|vbs|vbe|wsf|ps1|lnk|reg|apk|aab|xapk|ipa|dmg|pkg|iso|img|vhd|vhdx|vmdk)$/i;
+    const files = all.filter(f => !BLOCKED.test(f.name || '') && (f.size || 0) <= 350 * 1024 * 1024);
+    const skipped = all.filter(f => files.indexOf(f) < 0).map(f => f.name || 'ملف');
+    const warn = skipped.length ? ('⚠ ما اترفعش (برنامج/صورة قرص/أكبر من 350MB): ' + skipped.slice(0, 3).join('، ') + (skipped.length > 3 ? ' و' + (skipped.length - 3) + ' كمان' : '')) : '';
+    if (!files.length) { tip(warn); return; }
     const folder = folderId != null ? folderId : (this.cwd || null);
     try { MfUploadUI.show(files.length); } catch (_) {}
     let ok = 0;
@@ -10059,7 +10667,7 @@ const MyFilesUI = {
       if (ref) ok++;
     }
     try { MfUploadUI.close(); } catch (_) {}
-    tip(ok ? ('✔ تم رفع ' + ok + ' ملف') : '⚠ فشل الرفع');
+    tip((ok ? ('✔ تم رفع ' + ok + ' ملف') : '⚠ فشل الرفع') + (warn ? ' — ' + warn : ''));
     this.render();
   }
 };
@@ -10234,13 +10842,22 @@ let refNames = null, mkc = 0, pmTex = null;
 function globalRefs() {
   if (_hm && _hm.refs) return _hm.refs;
   // كاش قصير العمر — يتبني كل ما يتغيّر عدد/محتوى السكربتات أو عدد الكائنات
-  const sig = (S.objs || []).length + '#' + ((S.scripts || []).length) + ':' + ((S.sdefs || []).length) + ':' + ((S.scripts || []).map(s => (s && s.enabled ? '1' : '0') + (s && s.code ? s.code.length : 0) + ':' + paramNameText(s) + '~' + objParamValues(s).join('\u0001')).join(','));
+  const sig = (S.objs || []).length + '#' + ((S.scripts || []).length) + ':' + ((S.sdefs || []).length) + ':' + ((S.scripts || []).map(s => (s && s.enabled ? '1' : '0') + (s && s.code ? s.code.length : 0) + ':' + paramNameText(s) + '~' + objParamValues(s).join('\u0001')).join(',')) + '|' + (S.groups || []).map(g => g.id + g.name + '<' + g.parent).join(';') + (S.objs || []).map(o => o.grp || '').join() + '|' + (S.objs || []).filter(o => o.type === 'sobj').map(o => Object.values(o.p || {}).filter(v => typeof v === 'string' && v.startsWith(GROUP_PREFIX)).join()).join();
   if (refNames && refNames.__sig === sig) { if (_hm) _hm.refs = refNames; return refNames; }
   refNames = new Map();
   refNames.__sig = sig;
   try {
-    for (const d of (S.sdefs || [])) for (const o of S.objs) if (o.name && o.name.length > 1 && o.type !== 'sobj' && d.code && d.code.includes(o.name)) { if (!refNames.has(o.id)) refNames.set(o.id, []); refNames.get(o.id).push({id: d.id, name: d.name, enabled: true, code: d.code}); }
-    for (const sc of (S.scripts || [])) if (sc && sc.enabled !== false) for (const o of S.objs) if (o.name && o.name.length > 1 && sc.code && (sc.code.includes(o.name) || paramNameText(sc).includes(o.name) || objParamValues(sc).indexOf(o.name) >= 0)) { if (!refNames.has(o.id)) refNames.set(o.id, []); refNames.get(o.id).push(sc); }
+    for (const d of (S.sdefs || [])) for (const o of S.objs) if (o.name && o.name.length > 1 && o.type !== 'sobj' && d.code && hawaNameMentioned(d.code, o.name)) { if (!refNames.has(o.id)) refNames.set(o.id, []); refNames.get(o.id).push({id: d.id, name: d.name, enabled: true, code: d.code}); }
+    for (const sc of (S.scripts || [])) if (sc && sc.enabled !== false) for (const o of S.objs) if (o.name && o.name.length > 1 && sc.code && (hawaNameMentioned(sc.code, o.name) || hawaNameMentioned(paramNameText(sc), o.name) || objParamValues(sc).indexOf(o.name) >= 0)) { if (!refNames.has(o.id)) refNames.set(o.id, []); refNames.get(o.id).push(sc); }
+    // أعضاء المجموعة المختارة في بارامتر (أو المذكورة 'group:..') يتعاملوا ككائنات مبرمجة
+    const files = (S.scripts || []).filter(x => x && x.enabled !== false);
+    const owners = files.concat((S.sdefs || []).map(d => ({ code: d.code, p: {} })), (S.objs || []).filter(o => o.type === 'sobj').map(o => ({ code: (defOf(o.def) || {}).code, p: o.p })));
+    for (const g of (S.groups || [])) {
+      const key = GROUP_PREFIX + g.name;
+      const sc = owners.find(x => String(x.code || '').includes(key) || Object.values(x.p || {}).some(v => v === key || (typeof v === 'string' && v.charAt(0) === '[' && refNamesOf(v).indexOf(key) >= 0)));
+      if (!sc) continue;
+      for (const id of grpMembersDeep(g.id)) if (!refNames.has(id)) refNames.set(id, files.includes(sc) ? [sc] : []);
+    }
   } catch (_) {}
   if (_hm) _hm.refs = refNames;
   return refNames;
@@ -10267,7 +10884,7 @@ function affFiles(o) {
     if (nm.length > 1) for (const vf of (S.vrFiles || [])) {
       const code = String((vf && vf.code) || '');
       if (!vf || !code) continue;
-      if (code.includes(nm) || code.includes("'" + nm + "'") || code.includes('"' + nm + '"') || code.includes('`' + nm + '`')) {
+      if (hawaNameMentioned(code, nm)) {
         L.push({ k: 'vr', id: vf.id, name: vf.name, on: vf.enabled !== false, role: 'ملف VBC · يذكر اسم الكائن' });
       }
     }
@@ -10280,7 +10897,7 @@ function affFiles(o) {
         if (ps.enabled === false) continue;
         const code = String(ps.code || '');
         // يظهر التأثير لو الكود يذكر اسم الكائن (نص مباشر أو بين علامات اقتباس)
-        if (code.includes(nm) || code.includes("'" + nm + "'") || code.includes('"' + nm + '"') || code.includes('`' + nm + '`')) {
+        if (hawaNameMentioned(code, nm)) {
           L.push({ k: 'progress', id: ps.id, name: ps.name, on: true, role: 'قسم حفظ التقدم · يذكر اسم الكائن' });
         }
       }
@@ -10336,12 +10953,12 @@ const _isProgRaw = o => {
     if (nm.length > 1) for (const vf of (S.vrFiles || [])) {
       if (!vf || vf.enabled === false) continue;
       const code = String(vf.code || '');
-      if (code.includes(nm) || code.includes("'" + nm + "'") || code.includes('"' + nm + '"')) return true;
+      if (hawaNameMentioned(code, nm)) return true;
     }
     if (nm.length > 1) for (const ps of (S.progressScripts || [])) {
       if (ps.enabled === false) continue;
       const code = String(ps.code || '');
-      if (code.includes(nm) || code.includes("'" + nm + "'") || code.includes('"' + nm + '"')) return true;
+      if (hawaNameMentioned(code, nm)) return true;
     }
   } catch (_) {}
   return false;
@@ -10401,6 +11018,7 @@ function syncParamPanel() {
     + '<button type="button" id="paramFromFile" class="ok" title="من الملف">من الملف</button>'
     + '</div>'
 ;
+  paramSecNavEnhance(panel);
   const rb = body.querySelector('[data-reset-defaults]');
   if (rb) rb.onclick = (ev) => {
     if (ev) { ev.preventDefault(); ev.stopPropagation(); }
@@ -10817,6 +11435,43 @@ function clearSpawned() {
   }
 }
 
+/* حفظ مكان السكرول في نوافذ البارامترات لما تتعمل إعادة رسم (رفع ملف / اختيار / مسح …) */
+function hawaKeepScroll(render, getRoot, getKey) {
+  return function () {
+    const args = arguments;
+    let saved = [], key = null;
+    try {
+      const root = getRoot();
+      key = getKey.apply(null, args);
+      if (root && !root.hidden && root._hawaScrollKey === key) {
+        const list = Array.from(root.querySelectorAll('*'));
+        for (let el = root; el; el = el.parentElement) list.push(el);
+        for (const el of list) {
+          if (!el.scrollTop) continue;
+          /* العناصر الداخلية بتتبدل مع إعادة الرسم → نفتكرها بالـ class/id */
+          const sel = el.id ? '#' + CSS.escape(el.id) : (el.classList.length ? '.' + CSS.escape(el.classList[0]) : null);
+          saved.push({ el, sel, top: el.scrollTop });
+        }
+      }
+    } catch (_) {}
+    const out = render.apply(this, args);
+    try {
+      const root = getRoot();
+      if (root) {
+        root._hawaScrollKey = key;
+        const restore = () => {
+          for (const x of saved) {
+            const el = x.el.isConnected ? x.el : (x.sel ? root.querySelector(x.sel) : null);
+            if (el) el.scrollTop = x.top;
+          }
+        };
+        if (saved.length) { restore(); requestAnimationFrame(restore); }
+      }
+    } catch (_) {}
+    return out;
+  };
+}
+
 function openScriptParams(id, fileOverride) {
   const s = fileOverride || S.scripts.find(x => +x.id === +id); if (!s) return;
   if (!s.p) s.p = {};
@@ -10838,6 +11493,7 @@ function openScriptParams(id, fileOverride) {
     + (keys.length ? keys.map(e => paramRow(holder, e.key, e.label || e.key, e)).join('') : '<p class="mut small">—</p>');
   const ftExtra = '<button type="button" class="unit-viewer-btn" data-unit-view title="عارض الوحدة الافتراضية">عارض الوحده الافتراضيه</button>';
   m.innerHTML = buildScrParamBox(esc(s.name) + ' · بارامترات الملف', bodyHtml, ftExtra);
+  paramSecNavEnhance(m);
   m.hidden = false;
   m.querySelectorAll('[data-close]').forEach(btn => { btn.onclick = () => { m.hidden = true; }; });
   const _rb = m.querySelector('[data-reset-defaults]');
@@ -10866,7 +11522,7 @@ function openScriptParams(id, fileOverride) {
       openMyFilesPicker(acc || paramAcceptFromEntry({type:ty, key: key}, key) || paramAccept(ty) || '*/*', ref => {
         if (!ref) return;
         applyParamValue(holder, key, ref, sch.find(x => x.key === key));
-        openScriptParams(id);
+        openScriptParams(id, fileOverride);
         chg();
         tip('✔ تم اختيار: ' + mediaLabel(ref));
       });
@@ -10876,7 +11532,7 @@ function openScriptParams(id, fileOverride) {
     btn.addEventListener('click', () => {
       const key = btn.getAttribute('data-p-clr') || btn.dataset.pClr;
       applyParamValue(holder, key, '', null);
-      openScriptParams(id);
+      openScriptParams(id, fileOverride);
       chg();
     });
   });
@@ -10904,6 +11560,7 @@ function openSdefParams(id) {
     + (keys.length ? keys.map(e => paramRow(holder, e.key, e.label || e.key, e)).join('') : '<p class="mut small">—</p>');
   const ftExtra = '<button type="button" class="unit-viewer-btn" data-unit-view title="عارض الوحدة الافتراضية">عارض الوحده الافتراضيه</button>';
   m.innerHTML = buildScrParamBox(esc(d.name) + ' · بارامترات الملف', bodyHtml, ftExtra);
+  paramSecNavEnhance(m);
   m.hidden = false;
   m.querySelectorAll('[data-close]').forEach(btn => { btn.onclick = () => { m.hidden = true; }; });
   const _rb = m.querySelector('[data-reset-defaults]');
@@ -12549,6 +13206,7 @@ function openProgressParams(id) {
     + (keys.length ? keys.map(e => paramRow(holder, e.key, e.label || e.key, e)).join('') : '<p class="mut small">عرّف بارامترات بـ Game.defineParams([{key,label,type,value}]) في أول الملف</p>');
   const ftExtra = '<button type="button" class="unit-viewer-btn" data-unit-view title="عارض الوحدة الافتراضية">عارض الوحده الافتراضيه</button>';
   m.innerHTML = buildScrParamBox(esc(s.name) + ' · بارامترات حفظ التقدم', bodyHtml, ftExtra);
+  paramSecNavEnhance(m);
   m.hidden = false;
   m.querySelectorAll('[data-close]').forEach(btn => { btn.onclick = () => { m.hidden = true; }; });
   const _rb = m.querySelector('[data-reset-defaults]');
@@ -12593,6 +13251,12 @@ function openProgressParams(id) {
   });
   wireKeyParamButtons(m, holder, sch, function () { openProgressParams(id); chg(); });
 }
+
+openScriptParams = hawaKeepScroll(openScriptParams, () => document.getElementById('scrParamModal'), id => 'script:' + id);
+openSdefParams = hawaKeepScroll(openSdefParams, () => document.getElementById('scrParamModal'), id => 'sobj:' + id);
+openProgressParams = hawaKeepScroll(openProgressParams, () => document.getElementById('scrParamModal'), id => 'progress:' + id);
+syncParamPanel = hawaKeepScroll(syncParamPanel, () => document.getElementById('paramPanel'), () => 'obj:' + S.sel);
+inspect = hawaKeepScroll(inspect, () => document.getElementById('ins'), () => 'obj:' + S.sel);
 
 (function wireProgressUI() {
   const n = document.getElementById('prNew');
@@ -14012,6 +14676,59 @@ function bindPlayProgressUI() {
   }
 }
 
+/* v2.89.86: Game.media لكل أنواع السكربتات (كان موجود لملفات التقدم بس) */
+var _hawaMediaApi = null;
+function hawaMediaApi() {
+  if (_hawaMediaApi) return _hawaMediaApi;
+    const api = {
+      // يرجّع data URL للعرض (من media:id أو id خام)
+      get(ref) {
+        if (ref == null || ref === '') return null;
+        let id = String(ref);
+        if (id.startsWith('media:')) id = id.slice(6);
+        // لو اتحوّل مسبقاً لـ data URL
+        if (/^data:/i.test(String(ref))) return String(ref);
+        let m = S.media && (S.media[id] || S.media[ref]);
+        if ((!m || !m.data) && typeof window !== 'undefined') {
+          try {
+            const g = window.HAWA_GAME || window.GAME_DATA || window.__HAWA_GAME__;
+            if (g && g.media) m = g.media[id] || g.media[ref];
+          } catch (_) {}
+        }
+        return m && m.data ? m.data : null;
+      },
+      // يرجّع مرجع ثابت للحفظ في ملف التقدم (media:id) — من غير ما تكتب id بإيدك
+      ref(v) {
+        if (v == null || v === '') return '';
+        const s = String(v);
+        if (s.startsWith('media:')) return s;
+        if (/^data:/i.test(s)) return ''; // data URL مش للحفظ
+        if (S.media && S.media[s]) return 'media:' + s;
+        return s.startsWith('m') ? ('media:' + s) : s;
+      },
+      label(ref) { return (typeof mediaLabel === 'function') ? mediaLabel(ref) : String(ref || ''); },
+      // v2.89.82: الملف كـ bytes (Uint8Array) — لأي نوع
+      bytes(ref) { const du = api.get(ref); return du ? hawaDataUrlBytes(du) : null; },
+      // نص الملف (txt / csv / json / js ...)
+      text(ref) { const u = api.bytes(ref); return u ? hawaBytesText(u) : null; },
+      // Excel: Promise<[{name, rows}]>  — مثال: const sh = await Game.media.excel(P.file); sh[0].rows[1][2]
+      excel(ref) { const u = api.bytes(ref); return u ? hawaXlsxRead(u) : Promise.resolve([]); },
+      // Word: Promise<string> (كل فقرة في سطر)
+      word(ref) { const u = api.bytes(ref); return u ? hawaDocxText(u) : Promise.resolve(''); },
+      // PDF: Promise<string> (نص تقريبي)
+      pdf(ref) { const u = api.bytes(ref); return u ? hawaPdfText(u) : Promise.resolve(''); },
+      // نوع الملف: 'image' | 'audio' | 'video' | 'pdf' | 'excel' | 'word' | 'json' | 'file' | null
+      kind(ref) { try { return mediaValueKind(ref); } catch (_) { return null; } },
+      // v2.89.83: قراءة تلقائية لأي ملف: Promise<{kind, text|sheets}> حسب المحتوى الحقيقي
+      read(ref) { const u = api.bytes(ref); return u ? hawaMediaAutoRead(u, api.label(ref)) : Promise.resolve(null); },
+      // CSV/TSV كنص → صفوف
+      csv(ref) { const t = api.text(ref); return t == null ? [] : hawaCsvParse(t); },
+      json(ref) { try { return JSON.parse(api.text(ref)); } catch (_) { return null; } },
+      // v2.89.86: عرض الملف الحقيقي (PDF/Word/Excel) جوه عنصر مع التالي/السابق
+      viewer(el, ref, opt) { return window.HawaDocViewer.create(el, ref, opt); }
+    };
+  return (_hawaMediaApi = api);
+}
 function runProgressScripts(rt) {
   if (!S.progressEnabled) return;
   // في البناء/الاختبار: متجيش تقدم قديم من localStorage تلقائي
@@ -14083,34 +14800,7 @@ function runProgressScripts(rt) {
     try { rt.game.vr = window.HawaVRAPI; } catch (_) {}
   } catch (_) {}
   try {
-    rt.game.media = {
-      // يرجّع data URL للعرض (من media:id أو id خام)
-      get(ref) {
-        if (ref == null || ref === '') return null;
-        let id = String(ref);
-        if (id.startsWith('media:')) id = id.slice(6);
-        // لو اتحوّل مسبقاً لـ data URL
-        if (/^data:/i.test(String(ref))) return String(ref);
-        let m = S.media && (S.media[id] || S.media[ref]);
-        if ((!m || !m.data) && typeof window !== 'undefined') {
-          try {
-            const g = window.HAWA_GAME || window.GAME_DATA || window.__HAWA_GAME__;
-            if (g && g.media) m = g.media[id] || g.media[ref];
-          } catch (_) {}
-        }
-        return m && m.data ? m.data : null;
-      },
-      // يرجّع مرجع ثابت للحفظ في ملف التقدم (media:id) — من غير ما تكتب id بإيدك
-      ref(v) {
-        if (v == null || v === '') return '';
-        const s = String(v);
-        if (s.startsWith('media:')) return s;
-        if (/^data:/i.test(s)) return ''; // data URL مش للحفظ
-        if (S.media && S.media[s]) return 'media:' + s;
-        return s.startsWith('m') ? ('media:' + s) : s;
-      },
-      label(ref) { return (typeof mediaLabel === 'function') ? mediaLabel(ref) : String(ref || ''); }
-    };
+    rt.game.media = hawaMediaApi();
   } catch (_) {}
 
   for (const s of (S.progressScripts || [])) {
@@ -14138,7 +14828,7 @@ function runProgressScripts(rt) {
       const self = { name: s.name, object: null, progress: true, props: props, rawProps: rawProps, id: s.id };
       let h = null;
       try {
-        h = new Function('self', 'game', wrap)(self, gameFor('L' + ((self && self.name) || ''), rt.game));
+        h = new Function(...HawaScriptFx.names, 'self', 'game', wrap)(...HawaScriptFx.values(), self, gameFor('L' + ((self && self.name) || ''), rt.game));
       } catch (e) {
         console.warn('progress compile', s.name, e);
         try { if (typeof fail === 'function') fail(s.name || 'progress', e); } catch (_) {}
@@ -14624,14 +15314,21 @@ const HawaWorldView = (() => {
     const isMob = !!(typeof MOB !== 'undefined' && MOB.on);
     // DPR أقل من الرئيسي — العارض مصغّر ومش محتاج دقة كاملة
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, isMob ? 1.0 : 1.25));
+    /* v2.89.82: الألوان كانت باهتة/مش باينة في العارض — لازم نفس مخرج الألوان sRGB بتاع المحرك
+       + بدون tone mapping عشان اللون يطلع زي ما هو، + إضاءة أقوى ومن أكتر من اتجاه، + ضباب أبعد */
+    try { renderer.outputColorSpace = T.SRGBColorSpace; } catch (_) {}
+    try { renderer.toneMapping = T.NoToneMapping; renderer.toneMappingExposure = 1; } catch (_) {}
     const scene = new T.Scene();
     scene.background = new T.Color(0x0b1220);
-    scene.fog = new T.Fog(0x0b1220, 18, 55);
-    const camera = new T.PerspectiveCamera(60, 1, 0.1, 200);
-    scene.add(new T.HemisphereLight(0xd6e6ff, 0x2a3040, 0.95));
-    const sun = new T.DirectionalLight(0xffffff, 1.05);
+    scene.fog = new T.Fog(0x0b1220, 45, 170);
+    const camera = new T.PerspectiveCamera(60, 1, 0.1, 400);
+    scene.add(new T.HemisphereLight(0xffffff, 0x3a4256, 1.7));
+    const sun = new T.DirectionalLight(0xffffff, 1.6);
     sun.position.set(12, 22, 10);
     scene.add(sun);
+    const fill = new T.DirectionalLight(0xdbeafe, 0.9);
+    fill.position.set(-14, 10, 16);
+    scene.add(fill);
     const grid = new T.GridHelper(40, 40, 0x3d5678, 0x1a2a40);
     grid.position.y = 0.005;
     scene.add(grid);
@@ -14744,8 +15441,8 @@ const HawaWorldView = (() => {
   function runPlayerLoop(api, opts) {
     const { renderer, scene, camera, canvas, close } = api;
     const keys = Object.create(null);
-    let yaw = 0, pitch = 0.12, fly = !!(opts && opts.flyDefault);
-    const pos = new T.Vector3(0, (opts && opts.forceFly) ? 3.2 : 1.6, 7);
+    let yaw = 0, pitch = (opts && opts.startPitch != null) ? opts.startPitch : 0.12, fly = !!(opts && opts.flyDefault);
+    const pos = (opts && opts.startPos) ? opts.startPos.clone() : new T.Vector3(0, (opts && opts.forceFly) ? 3.2 : 1.6, 7);
     let dragging = false, lx = 0, ly = 0, lookPid = null;
     const speed = 6, flySpeed = 9;
     
@@ -14984,6 +15681,21 @@ const HawaWorldView = (() => {
     model.position.set(0, 0, 0);
     mini.scene.add(model);
 
+    /* v2.89.82: تأطير تلقائي — الكاميرا تبعد بحسب حجم الكائن الحقيقي عشان يبان بوضوح مش صغير/بعيد */
+    let frame = null;
+    try {
+      const box = new T.Box3().setFromObject(model);
+      if (!box.isEmpty()) {
+        const size = box.getSize(new T.Vector3());
+        const ctr = box.getCenter(new T.Vector3());
+        const r = Math.max(size.x, size.y, size.z, 0.5);
+        const dist = r * 1.35 + 2.2;
+        frame = {
+          startPos: new T.Vector3(ctr.x, Math.max(1.2, ctr.y + r * 0.25), ctr.z + dist)
+        };
+      }
+    } catch (_) { frame = null; }
+
     
     const ring = new T.Mesh(
       new T.RingGeometry(0.55, 0.72, 32),
@@ -15006,7 +15718,7 @@ const HawaWorldView = (() => {
       try { recoverMainBuild(); } catch (_) {}
     };
     ui.ov.querySelector('.hwv-close').onclick = ui.close;
-    runPlayerLoop({ ...mini, canvas: ui.canvas, close: ui.close, ov: ui.ov }, { kind: 'sobj', flyDefault: true, forceFly: true });
+    runPlayerLoop({ ...mini, canvas: ui.canvas, close: ui.close, ov: ui.ov }, { kind: 'sobj', flyDefault: true, forceFly: true, startPos: frame && frame.startPos });
   }
 
   function openUnit() {
@@ -16885,7 +17597,7 @@ function loadData(d, append) {
   try {
     for (const id of Object.keys(S.media || {})) {
       const m = S.media[id];
-      if (m && !m.kind) m.kind = mediaKindFrom(m.mime, m.name);
+      if (m && (!m.kind || m.kind === 'file')) m.kind = mediaKindFrom(m.mime, m.name);
     }
   } catch (_) {}
   if (d && d.mid) S.mid = Math.max(S.mid || 1, +d.mid || 1);
@@ -18504,6 +19216,31 @@ head (إطار الراس):
 3) القطع تتضاف للمفصل head عبر getJoint('head') وتتحرك معاه. اتأكد إنه مش null قبل ما تستخدمه.
 4) القبعات والخوذ: ممنوع تحطها بتخمين فوق الشعر. استخدم game.player.getHeadBounds().top وركّبها على الراس، وممنوع تداخل مع الشعر. لو عايز تغيّر الشعر أو تشيله: getParts('hair') / hidePart('hair').
 4) لو مش متأكد من مكان أي علامة، ارجع للجدول ده ولا تخمّن.`;
+const VBC_AUTO_GUIDE = `=== Hawa VBC — دليل التلقائي (قسم VBC) ===
+Hawa VBC = موبايل بيتوصل بالكمبيوتر ويشتغل كونترولر (أزرار / جويستيك / سلايدر / جيروسكوب اختياري). ملف VBC = ملف كود عادي من نوع Game.* بس بيعلن مدخلاته في أول سطور الملف.
+
+1) إعلان المدخلات (أول الملف، سطر لكل مدخل):
+   // @vr button id=fire shape=circle label=نار
+   // @vr joystick id=move label=حركة
+   // @vr slider id=zoom dir=h label=زوم
+   - id لازم يكون فريد وبحروف إنجليزي/أرقام. shape = circle | rect. dir = h | v للسلايدر.
+   - الشكل والمكان والحجم واللون بيحددهم المستخدم من «عرض وتعديل»، الكود ما يحددهمش إلا لو اتطلب.
+2) القراءة وقت التشغيل (Game.vr):
+   Game.vr.isDown(id) · Game.vr.justPressed(id) · Game.vr.axis(id) → {x,y} من -1 لـ 1 · Game.vr.value(id) → 0..1
+   Game.vr.euler() → {pitch,roll,yaw} · Game.vr.quat() → [w,x,y,z] (الجيروسكوب بيشتغل بس لو الملف بيستخدمهم)
+   Game.vr.delta(id) → {x,y} حركة ماوس الباد بالبكسل من آخر قراءة (بتتصفّر بعد كل قراءة، اقرأها مرة واحدة في كل فريم)\n   Game.vr.vibrate(ms|[..]) · Game.vr.set(id,{label,bg,fg,image,x,y,w,h,shape,points,svg,opacity}) / unset(id) لتغيير مؤقت\n   تصميم الزر بالكود: svg = نص SVG كامل (<svg viewBox="0 0 100 100">…</svg>) بيتعرض جوه الزر بأي شكل ومسار وتدرج وحركة <animate>. بيتنظف من السكربتات. · Game.vr.inputs()
+3) الملف بيبدأ بـ Game.defineParams([...]) لأي قيمة قابلة للتعديل (بتظهر في ⚙ البارامترات على كارت الملف زي باقي الأقسام).
+4) الاتصال بأي ملف برمجة في أي قسم (برمجة / كائن برمجي / حفظ تقدم / VBC):
+   - اكتب في الملف: // @connect اسم_الملف  أو  // @link script:الاسم  (kind = script | sobj | progress | vr) — بيتربط الاتنين من الناحيتين تلقائي.
+   - قناة مشتركة بين الملفات المتصلة: Game.linkSet('key', value) · Game.linkGet('key', default) · Game.getLinkedFiles('اسم الملف') · Game.findFileByName('الاسم')
+   - الاتصال بيتعمل برضه من زر 🔗 على كارت الملف في قسم VBC.
+   - أي ملف من الأقسام التانية يقدر يقرأ Game.vr مباشرة (نفس الـAPI) بعد ما قسم VBC يتفعّل.
+5) الحركة: Game.forcePlayerInput(0,{up,down,left,right,run}) وقت الحركة الفعلية بس، وابعت false مرة لما الجويستيك يرجع للصفر. النط نبضة {jump:true} لفريم واحد. ممنوع Game.player.position للحركة. الكيبورد بيتعالج من المحرك نفسه.
+6) العالم: الأقسام كلها (objs + المجموعات + scripts + sdefs + progressScripts + vrFiles) مرفقة تحت بكودها الكامل — استخدم الأسماء بالظبط مع Game.find. ما تعيدش بناء كائن موجود؛ اربط بيه.
+7) زر «اتصل بالهاتف» في قسم VBC وفي نافذة أيقونة المحرك أثناء اللعب الأوفلاين: بينادي على أي موبايل فاتح VBC على نفس الواي فاي ويظهر له اسم المشروع/اللعبة.
+===
+`;
+
 function autoText(extraCtx, secOverride) {
   const sec = secOverride || (S.mode === 'play' ? 'play' : S.section);
   const names = { play: 'play', prog: 'prog', sobj: 'sobj', objects: 'objects' };
@@ -18640,10 +19377,11 @@ game.key يقرأ الكيبورد الحقيقي. على الموبايل نف�
     t += `vrFiles:\n${vf.map(f => `--- ${f.name} id=${f.id} enabled=${f.enabled !== false} folder=${f.folder || 'root'}\n${f.code || ''}`).join('\n\n') || '(empty)'}\n`;
     if (sec === 'vr') {
       t += `\n=== SECTION_LOCK_VR (إلزامي) ===\nالقسم الحالي = Hawa VR. ملفات VR شايفة كل حاجة في المشروع: objs + scripts + sdefs + progressScripts + vrFiles.\n`;
-      t += `- المدخلات: // @vr button|joystick|slider id=... [dir=h|v] [shape=circle|rect] label=...\n`;
+      t += `- المدخلات: // @vr button|joystick|slider|pad id=... [dir=h|v] [shape=circle|rect|custom] label=...\n`;
       t += `- الزر: Game.vr.isDown(id) / Game.vr.justPressed(id)\n`;
       t += `- الجويستيك: Game.vr.axis(id) → {x,y} من -1 لـ 1 (y موجب = فوق)\n`;
       t += `- السلايدر: Game.vr.value(id) → 0..1\n`;
+      t += `- ماوس باد: Game.vr.delta(id) → {x,y} بالبكسل من آخر قراءة (اقرأه مرة في كل فريم عشان ما يضيعش)، وGame.vr.isDown(id) للضغطة\n`;
       t += `- الجيروسكوب: Game.vr.euler() → {pitch,roll,yaw} · Game.vr.quat() → [w,x,y,z]\n`;
       t += `- تحكم في الكائنات والكاميرا والتقدم: game.find(name) · Game.setPlayerLimb · Game.progress · Game.setShared/getShared\n`;
       t += `- أي ملف برمجة (scripts / sdefs / progressScripts) يقرأ نفس Game.vr بعد ما يتفعّل القسم.\n`;
@@ -18795,6 +19533,14 @@ function coordBlock() {
         }
         if (official) ctx += '=== الشخصية الرسمية (مرجع كامل: انسخ منها ولا تكتب هيكل من الصفر) ===\n' + official + '\n\n';
         file2 = 'AUTO_' + kind + sync + '.txt';
+      } else if (sec === 'vr') {
+        // التلقائي لقسم VBC: دليل مدمج في المحرك (مش بيتوقف على ملفات خارجية) + أي شرح إضافي متاح
+        let extra = '';
+        try { extra = (file && await loadAutoCtx(file)) || await loadAutoCtx('HAWA_VBC_GUIDE.txt'); } catch (_) {}
+        const official = await loadAutoCtx('official_character-hawa_player_original_sobj.js');
+        ctx = VBC_AUTO_GUIDE + (extra ? '\n=== شرح إضافي عن Hawa VBC ===\n' + extra + '\n' : '')
+            + (official ? '\n=== الشخصية الرسمية (مرجع لو الملف بيحرك اللاعب) ===\n' + official + '\n\n' : '');
+        file2 = 'AUTO_VBC.txt';
       } else if (file) {
         ctx = await loadAutoCtx(file);
       }
@@ -18823,6 +19569,26 @@ function coordBlock() {
   if (sA) sA.onclick = () => { run('sobj'); };
   try { if (window.HawaEngine) window.HawaEngine.autoRun = run; } catch (_) {}
   try { if (window.HawaEngine) window.HawaEngine.openParams = f => openScriptParams(null, f); } catch (_) {}
+  // أدوات لقسم VBC (hawa-vr-editor.js): نفس إمكانيات باقي الأقسام
+  try {
+    if (window.HawaEngine) {
+      const HE = window.HawaEngine;
+      HE.openEd = (id, k) => openEd(+id, k || 'script');
+      HE.downloadSectionZip = k => downloadSectionZip(k);
+      HE.fitNameStyle = n => (typeof fitNameStyle === 'function' ? fitNameStyle(n) : '');
+      HE.filesChanged = list => { try { hawaScriptsChanged(list || []); } catch (_) {} };
+      HE.openLinks = (k, id) => { try { scanAllFileLinks(true); } catch (_) {} openFileLinksModal(k, id); };
+      HE.links = {
+        kinds: () => Object.assign({}, LINK_KIND_LABEL),
+        list: k => linkFileList(k),
+        of: f => getFileLinks(f),
+        add: (f, k, id) => addFileLink(f, k, id),
+        remove: (f, k, id) => removeFileLink(f, k, id),
+        resolve: f => resolveFileLinks(f),
+        scan: () => scanAllFileLinks(true)
+      };
+    }
+  } catch (_) {}
   try {
     if (window.HawaEngine) {
       // داخل اللعب فعلاً (مش اللوبي)
@@ -22860,6 +23626,7 @@ function bigGame(rt, o, root, sceneOverride) {
   const scn = sceneOverride || scene;
   const G2 = {
     THREE: T, scene: scn,
+    get media() { return hawaMediaApi(); },
     /* v2.89.75: إعادة بناء تصادم الكائن البرمجي على الشكل المرئي الحالي (لازم بعد بناء الشخصية داخل السكربت) */
     rebuildSolid() { try { _rebuildBigSolid(rt, o, root); } catch (_) {} },
     touch: TouchUI.apiFor(hudOwnerKey(o)),
@@ -22878,14 +23645,16 @@ function bigGame(rt, o, root, sceneOverride) {
         for (const [k, v] of rt.byName) if (String(k).trim() === w) { e = v; break; }
       }
       if (e && e.mesh) { try { e.mesh.visible = true; e.mesh.matrixAutoUpdate = true; } catch (_) {} }
-      return e || null;
+      return e || groupEntry(n, m => G2.findByName(m));
     },
     find: n => G2.findByName(n),
+    /* v2.89.93: كل الكائنات المحددة في بارامتر type:'objects' (أو اسم واحد/مجموعة) كمصفوفة */
+    findAll: n => { const e = G2.findByName(n); return !e ? [] : (e.isGroup ? e.members.slice() : [e]); },
     listAllObjects: () => (rt.byName ? Array.from(rt.byName.values()) : []),
     defineParams(list) {
       for (const e of list || []) {
         if (!e || !e.key || isParamSectionType(e.type)) continue;
-        if (o.p[e.key] === undefined) o.p[e.key] = e.value;
+        if (o.p[e.key] === undefined) o.p[e.key] = noAutoMedia(e.value);
       }
       for (const e of list || []) {
         if (!e || !e.key || isParamSectionType(e.type) || !e.each) continue;
@@ -26984,7 +27753,7 @@ async function _playStartImpl(opts) {
     /* V246: قبل ما نبني الـRT / الـInstancedMesh نطبّق pos/rot/scl من البيانات على الميش
        عشان الدوران (وأي تحويل) اللي اتعمل في البناء يظهر في الاختبار — مش بس في شاشة البناء */
     try { tf(o); } catch (_) {}
-    const namedInCode = !!(o.name && o.name.length > 1 && liveCodeText && liveCodeText.indexOf(o.name) >= 0);
+    const namedInCode = !!(o.name && o.name.length > 1 && liveCodeText && hawaNameMentioned(liveCodeText, o.name));
     const sc = hasEnabledScript(o) || o.type === 'sobj' || globalRefs().has(o.id) || namedInCode;
     /* المخفي في البناء = شبح للمحرر بس: ما يدخلش اللعب (لا فيزياء ولا سكربت) لا في الكامل ولا في النصفي */
     if (o.hidden) { m.visible = playEditMode ? true : false; continue; }
@@ -27118,6 +27887,7 @@ async function _playStartImpl(opts) {
     spawnNear: (n, o) => spawnCloneNamed(n, o),
     destroyAll: () => clearSpawned(),
     findByName: n => game._promoteFind(n),
+    findAll: n => { const e = game._promoteFind(n); return !e ? [] : (e.isGroup ? e.members.slice() : [e]); },
     _promoteFind(n) {
       if (!n || !rt.byName) return null;
       let ent = rt.byName.get(n);
@@ -27128,7 +27898,7 @@ async function _playStartImpl(opts) {
           if (String(k).trim() === want) { ent = v; break; }
         }
       }
-      if (!ent) return null;
+      if (!ent) return groupEntry(n, m => game._promoteFind(m));
       try {
         const m = ent.mesh || (ent.object && MESH.get(ent.object.id));
         if (m) {
@@ -27554,6 +28324,7 @@ async function _playStartImpl(opts) {
   };
   try { _hawaAttachTouchApi(game, rt, null); } catch (_) {}
   try { _hawaAttachVrApi(game); } catch (_vr) {}
+  game.media = hawaMediaApi();
   rt.game = game;
   for (const o of S.objs) {
     const m = MESH.get(o.id); if (o.type === 'respawn' || o.hidden) continue;
@@ -27620,7 +28391,7 @@ return {
   onUpdate: (typeof onUpdate==="function"?onUpdate:null) || (self && typeof self.onUpdate==="function"?self.onUpdate:null),
   onTouch: (typeof onTouch==="function"?onTouch:null) || (self && typeof self.onTouch==="function"?self.onTouch:null)
 };`;
-      const h = new Function('self', 'game', wrap)(self, gameFor('X' + ((self && self.name) || ''), game));
+      const h = new Function(...HawaScriptFx.names, 'self', 'game', wrap)(...HawaScriptFx.values(), self, gameFor('X' + ((self && self.name) || ''), game));
       if (!h.onStart && self && self.onStart) h.onStart = self.onStart.bind(self);
       if (!h.onUpdate && self && self.onUpdate) h.onUpdate = self.onUpdate.bind(self);
       if (!h.onTouch && self && self.onTouch) h.onTouch = self.onTouch.bind(self);
@@ -30221,6 +30992,7 @@ const MOB = {
       if (!this.on || S.mode !== 'play' || this.look.pid !== e.pointerId || !RT) return;
       const dx = e.clientX - this.look.lx, dy = e.clientY - this.look.ly;
       this.look.lx = e.clientX; this.look.ly = e.clientY;
+      if (hawaUiModalOpen()) return;
       RT.yaw -= dx * 0.0045;
       RT.pitch = clamp(RT.pitch + dy * 0.0045, -.3, 1.3);
     });
@@ -30503,7 +31275,7 @@ function boot() {
         }
       } catch (_) {}
       S.mid = Math.max(1, +d.mid || 1);
-      for (const id of Object.keys(S.media)) { const m = S.media[id]; if (m && !m.kind) m.kind = mediaKindFrom(m.mime, m.name); }
+      for (const id of Object.keys(S.media)) { const m = S.media[id]; if (m && (!m.kind || m.kind === 'file')) m.kind = mediaKindFrom(m.mime, m.name); }
       const pn = d.playNet || (d.meta && d.meta.playNet);
       S.playNet = (pn === 'online' || pn === 'offline') ? pn : null;
       S.allowScriptSpawn = true;
