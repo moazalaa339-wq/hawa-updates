@@ -1,0 +1,14 @@
+v2.89.64
+1) زر الشريط (وضع البناء): تسمية «تشيك بوينت» → «ريسبون»
+   - العنوان والنص الظاهر على الزر bSpawns في build.html
+   - تعليق الـ CSS في style.css
+2) أيقونة HawaEngine.exe بعد بيلد الكمبيوتر / GitHub:
+   - السبب: signAndEditExecutable=false (عشان البيلد مايفشلش على ويندوز بدون Developer Mode)
+     بيخلّي electron-builder يسيب أيقونة إلكترون الافتراضية على الـ exe.
+   - الحل في build-pc.js:
+     • على CI (GitHub Actions) أو منصة غير ويندوز: أول محاولة بيلد كامل مع تعديل الـ exe
+     • بعد نجاح أي بيلد: خطوة post-build بتطبّق favicon.ico على release/win-unpacked/HawaEngine.exe
+       عبر rcedit من كاش electron-builder أو npx @electron/rcedit (ويندوز)
+     • الإعداد الافتراضي في package.json لسه signAndEditExecutable=false للأمان المحلي
+التعديل في: build.html · style.css · build-pc.js · package.json · version.js
+
