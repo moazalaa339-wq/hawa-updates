@@ -18,8 +18,9 @@
       dc.send = function (data) {
         try {
           const f = pc.__hawaFast;
-          if (f && f.readyState === 'open' && typeof data === 'string' && data.length < 12000 && FAST.test(data) && f.bufferedAmount < 32768) {
-            f.send(data); return;
+          if (f && f.readyState === 'open' && typeof data === 'string' && data.length < 12000 && FAST.test(data)) {
+            if (f.bufferedAmount < 65536) f.send(data); // القناة متخمة: الحالة القديمة تترمي ومتتكومش
+            return;
           }
         } catch (_) {}
         return orig(data);
@@ -31,7 +32,7 @@
       if (label === 'hawa') {
         this.__mainDC = dc;
         try {
-          const f = origCDC.call(this, 'hawa-fast', { ordered: false, maxRetransmits: 0 });
+          const f = origCDC.call(this, 'hawa-fast', { ordered: false, maxRetransmits: 0, priority: 'high' });
           this.__hawaFast = f;
           f.onmessage = (e) => { try { if (dc.onmessage) dc.onmessage(e); } catch (_) {} };
         } catch (_) {}
@@ -404,7 +405,7 @@ const HawaNet = (() => {
       if (channels.has(remoteId)) return channels.get(remoteId);
       const pc = makePC();
       const dc = pc.createDataChannel('hawa', { ordered: true });
-      const entry = { pc, dc, api: null, remoteId };
+      const entry = { pc, dc, api: null, remoteId, iceQ: [] };
       channels.set(remoteId, entry);
 
       pc.onicecandidate = e => {
@@ -416,8 +417,10 @@ const HawaNet = (() => {
         }).catch(() => {});
       };
 
+      const known = knownPlayers.find(p => p && p.id === remoteId);
       const api = {
         id: remoteId,
+        slot: known ? +known.slot : 0,   // نفس سلوت السيرفر عشان الطرفين يتفقوا
         playerName: null,
         send(m) { try { if (dc.readyState === 'open') dc.send(JSON.stringify(m)); } catch (_) {} },
         close() { try { dc.close(); pc.close(); } catch (_) {} }
@@ -426,6 +429,7 @@ const HawaNet = (() => {
 
       dc.onopen = () => {};
       dc.onclose = () => {
+        if (channels.get(remoteId) !== entry) return;
         channels.delete(remoteId);
         onPeerLeave && onPeerLeave(remoteId);
       };
@@ -458,29 +462,42 @@ const HawaNet = (() => {
         if (res.serverTime) pollAfter = res.serverTime;
         if (res.players) {
           knownPlayers = res.players;
-          onPlayers && onPlayers(res.players);
-          
+          // لاعب خرج/اتبدل في السيرفر: اقفل قناته القديمة (كانت بتفضل «شبح» وتاخد استعداد غيره)
+          for (const [id, e] of channels) {
+            if (res.players.some(p => p.id === id)) continue;
+            channels.delete(id);
+            try { e.dc.close(); e.pc.close(); } catch (_) {}
+            onPeerLeave && onPeerLeave(id);
+          }
           for (const p of res.players) {
             if (p.id === peerId) continue;
             if (!channels.has(p.id)) ensureChannel(p.id).catch(e => console.warn('LAN offer', e));
           }
+          onPlayers && onPlayers(res.players);
         }
         for (const s of (res.signals || [])) {
           if (s.from === peerId) continue;
           if (s.type === 'answer' && s.sdp) {
             const entry = channels.get(s.from);
             if (entry && entry.pc.signalingState !== 'stable') {
-              try { await entry.pc.setRemoteDescription(s.sdp); } catch (e) { console.warn(e); }
+              try {
+                await entry.pc.setRemoteDescription(s.sdp);
+                for (const c of entry.iceQ.splice(0)) { try { await entry.pc.addIceCandidate(c); } catch (_) {} }
+              } catch (e) { console.warn(e); }
             }
           } else if (s.type === 'ice' && s.candidate) {
             const entry = channels.get(s.from);
             if (entry) {
-              try { await entry.pc.addIceCandidate(s.candidate); } catch (_) {}
+              if (!entry.pc.remoteDescription) entry.iceQ.push(s.candidate);
+              else try { await entry.pc.addIceCandidate(s.candidate); } catch (_) {}
             }
           }
         }
       } catch (e) {  }
-      if (!stopped) setTimeout(poll, channels.size ? 160 : 70);
+      // بعد ما القنوات تفتح مفيش داعي نزحم الشبكة والمعالج بطلبات HTTP
+      const linking = [...channels.values()].some(e => e.dc.readyState !== 'open');
+      const wait = linking ? 120 : (window.__hawaLaunched ? 2000 : 300);
+      if (!stopped) setTimeout(poll, wait);
     }
     poll();
 
@@ -552,7 +569,19 @@ const HawaNet = (() => {
     let pollAfter = 0;
     let stopped = false;
     let opened = false;
+    let myReady = false, lastLobby = '', failTold = false;
+    const iceQ = [];
+    const startedAt = Date.now();
     const netApi = { transport: 'lan', code, peerId, slot: joined.slot, onData: null, _dc: null };
+    // الاستعداد بيروح للسيرفر (HTTP مضمون) بالإضافة للقناة، فمبيضيعش لو القناة لسه بتفتح
+    let readyChain = Promise.resolve();
+    netApi.setReady = function (r) {
+      myReady = !!r;
+      readyChain = readyChain.then(() => lanFetch('/api/lan/ready', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, peerId, ready: myReady })
+      })).catch(e => console.warn('LAN ready', e));
+    };
 
     pc.onicecandidate = e => {
       if (!e.candidate) return;
@@ -568,6 +597,7 @@ const HawaNet = (() => {
       dc.onopen = () => {
         opened = true;
         try { dc.send(JSON.stringify({ t: 'hello', name: playerName || 'لاعب', room: joined.roomName })); } catch (_) {}
+        try { if (myReady) dc.send(JSON.stringify({ t: 'ready', slot: joined.slot, ready: true })); } catch (_) {}
       };
       dc.onclose = () => { onClose && onClose(); };
       dc.onmessage = ev2 => {
@@ -605,15 +635,24 @@ const HawaNet = (() => {
           return;
         }
         if (res.players) {
-          onPlayers && onPlayers(res.players);
-          onLobby && onLobby(res.players);
+          const sig = JSON.stringify(res.players);
+          if (sig !== lastLobby) {
+            lastLobby = sig;
+            onPlayers && onPlayers(res.players);
+            onLobby && onLobby(res.players);
+          }
         }
-        if (res.started) onStart && onStart({ t: 'start', voice: true });
+        if (res.started) onStart && onStart({ t: 'start', voice: window.__hawaRoomVoice !== false });
+        if (!opened && !failTold && Date.now() - startedAt > 10000) {
+          failTold = true;
+          try { onMessage && onMessage('host', { t: 'linkfail' }); } catch (_) {}
+        }
         for (const s of (res.signals || [])) {
           if (s.from === peerId) continue;
           if (s.type === 'offer' && s.sdp && (s.to === peerId || s.to === '*')) {
             try {
               await pc.setRemoteDescription(s.sdp);
+              for (const c of iceQ.splice(0)) { try { await pc.addIceCandidate(c); } catch (_) {} }
               const answer = await pc.createAnswer();
               await pc.setLocalDescription(answer);
               await lanFetch('/api/lan/signal', {
@@ -623,11 +662,12 @@ const HawaNet = (() => {
               });
             } catch (e) { console.warn('LAN answer', e); }
           } else if (s.type === 'ice' && s.candidate) {
-            try { await pc.addIceCandidate(s.candidate); } catch (_) {}
+            if (!pc.remoteDescription) iceQ.push(s.candidate);
+            else try { await pc.addIceCandidate(s.candidate); } catch (_) {}
           }
         }
       } catch (e) {}
-      if (!stopped) setTimeout(poll, 120);
+      if (!stopped) setTimeout(poll, !opened ? 120 : (window.__hawaLaunched ? 2000 : 300));
     }
     poll();
 

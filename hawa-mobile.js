@@ -46,8 +46,12 @@
       var s = root.style;
       s.setProperty('--hawa-sat', (+i.top || 0) + 'px');
       s.setProperty('--hawa-sab', (+i.bottom || 0) + 'px');
-      s.setProperty('--hawa-sal', (+i.left || 0) + 'px');
-      s.setProperty('--hawa-sar', (+i.right || 0) + 'px');
+      /* هوامش الجنب (نوتش/أزرار) بتبقى 0 في الوضع الطولي — قيمة قديمة من وضع أفقي كانت بتزح الصفحة بعد الرجوع من قسم */
+      var portrait = window.innerHeight >= window.innerWidth;
+      var l = portrait ? 0 : (+i.left || 0), r = portrait ? 0 : (+i.right || 0);
+      if (l + r > window.innerWidth * 0.25) { l = 0; r = 0; }
+      s.setProperty('--hawa-sal', l + 'px');
+      s.setProperty('--hawa-sar', r + 'px');
     } catch (_) {}
   }
   window.__hawaInsets = applyInsets;   /* MainActivity بينده عليها لما الهوامش تتغير (دوران/كيبورد) */
@@ -69,6 +73,7 @@
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) syncImmersive();
   });
+  window.addEventListener('pageshow', function () { syncImmersive(); setTimeout(applyInsets, 250); });
   window.hawaSetImmersive = setImmersive;   /* تقدر تناديها من أي سكريبت (مثلاً أثناء تشغيل لعبة جوه build.html) */
   /* زر الرجوع الافتراضي (لو الصفحة معرّفاش __hawaOnBack) */
   if (typeof window.__hawaOnBack !== 'function') {

@@ -15,7 +15,72 @@
   var PCFG = JSON.parse(JSON.stringify(PLAYER_DEF));
   var PSC = 1.2;
 
-  function makeManRig() {
+  /* v2.89.116: دراع وإيد واقعيين على نفس المفاصل — كُم كامل بلون اللبس، وصوابع منفصلة بترتيب تشريحي صح */
+/* v2.89.116: دراع وإيد واقعيين على نفس المفاصل — كُم كامل بلون اللبس، وصوابع منفصلة بترتيب تشريحي صح */
+function hawaRealArms(rig) {
+  const P = (typeof PCFG !== 'undefined' && PCFG) || {};
+  const style = P.style || 'suit';
+  for (const A of [rig && rig.AL, rig && rig.AR]) {
+    if (!A || !A.sh || !A.el || !A.wr || !A.fingers || !A.thumb) continue;
+    const meshes = j => j.children.filter(c => c.isMesh);
+    const up = meshes(A.sh), hand = meshes(A.wr);
+    if (!up.length || !hand.length) continue;
+    const soft = m => { const c = m.clone(); c.flatShading = false; return c; };
+    /* خامة الكُم حسب الستايل */
+    const pick = style === 'suit' || style === 'guy' ? up[1] || up[0] : style === 'soldier' ? up[2] || up[0] : up[0];
+    const sleeve = soft(pick.material), skin = soft(hand[0].material);
+    if (style === 'abaya' && P.abaya) sleeve.color.set(P.abaya);
+    let cuff;
+    if ((style === 'suit' || style === 'guy') && P.shirt) { cuff = sleeve.clone(); cuff.color.set(P.shirt); }
+    else if (style === 'abaya' && P.trim) { cuff = sleeve.clone(); cuff.color.set(P.trim); }
+    else { cuff = sleeve.clone(); cuff.color.multiplyScalar(.72); }
+    const nail = skin.clone(); nail.color.offsetHSL(0, .03, .05); nail.roughness = .35;
+    A.wr.children.filter(c => c.userData.__armPad).forEach(c => A.wr.remove(c));
+    [A.sh, A.el, A.wr, ...A.thumb, ...A.fingers.flat()].forEach(j => meshes(j).forEach(m => j.remove(m)));
+    const add = (j, geo, mat) => { const m = new T.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; j.add(m); return m; };
+    /* أنبوبة ناعمة متدرجة: [y, نصف القطر] من تحت لفوق */
+    const tube = (j, prof, mat, flat) => { const m = add(j, new T.LatheGeometry(prof.map(p => new T.Vector2(p[1], p[0])), 20), mat); m.scale.z = flat || 1; return m; };
+    const ball = (j, r, mat, x, y, z, sx, sy, sz) => { const m = add(j, new T.SphereGeometry(r, 16, 12), mat); m.position.set(x, y, z); m.scale.set(sx || 1, sy || 1, sz || 1); return m; };
+    const uL = Math.abs(A.el.position.y) || .27, fL = Math.abs(A.wr.position.y) || .26;
+    const bare = P.shortSleeve === true;              /* نص كُم: اختياري بس */
+    const fore = bare ? skin : sleeve;
+    const wide = style === 'abaya' ? 1.25 : 1;        /* كُم العباية واسع من تحت */
+    ball(A.sh, .062, sleeve, 0, -.01, 0, 1, 1.05, 1);
+    tube(A.sh, [[-uL, .047], [-uL * .75, .051], [-uL * .5, .057], [-uL * .25, .062], [0, .059]], sleeve);
+    ball(A.el, .047, fore, 0, 0, 0);
+    if (bare) tube(A.el, [[-fL, .026], [-fL * .85, .029], [-fL * .55, .040], [-fL * .28, .049], [-fL * .08, .047], [0, .046]], skin, .9);
+    else {
+      tube(A.el, [[-fL + .004, .031 * wide], [-fL * .8, .035 * wide], [-fL * .55, .043 * wide], [-fL * .28, .050], [0, .047]], sleeve, .92);
+      tube(A.el, [[-fL - .002, .0292 * wide], [-fL - .002, .0324 * wide], [-fL + .018, .0338 * wide], [-fL + .018, .0315 * wide]], cuff, .92);
+    }
+    /* الكف: أرفع عند المعصم وأعرض عند مفاصل الصوابع */
+    ball(A.wr, .026, skin, 0, -.004, 0, 1.05, 1, .66);
+    tube(A.wr, [[-.096, .038], [-.075, .0415], [-.04, .036], [-.012, .028], [.004, .025]], skin, .42);
+    ball(A.wr, .038, skin, 0, -.092, 0, 1.04, .3, .4);
+    const thumbSide = Math.sign(A.thumb[0].position.x) || 1;
+    const bone = (j, len, r0, r1) => { ball(j, r0, skin, 0, 0, 0); tube(j, [[-len, r1], [-len * .6, r1 * .98], [0, r0]], skin, .95); };
+    A.fingers.forEach((f, i) => {
+      /* السبابة جنب الإبهام في الإيدين، ومسافة ثابتة بين الصوابع عشان مايدخلوش في بعض */
+      f[0].position.x = thumbSide * (.03 - i * .02);
+      const L = -f[1].position.y || .042, L2 = -f[2].position.y || L * .8, L3 = L * .6, r = i === 3 ? .0086 : .0097;
+      bone(f[0], L, r, r * .94); bone(f[1], L2, r * .94, r * .87); bone(f[2], L3, r * .87, r * .76);
+      ball(f[2], r * .76, skin, 0, -L3, 0);
+      /* الضفر على ضهر الإيد (+Z) */
+      if (style !== 'soldier') ball(f[2], r * .5, nail, 0, -L3 * .68, r * .56, 1, 1.45, .45);
+    });
+    const t = A.thumb, tl = -t[1].position.y || .045;
+    t[0].position.set(thumbSide * .034, -.034, .006);
+    /* قاعدة الإبهام: لحمة متدرجة من جوه الكف لحد أول مفصل */
+    { const a = new T.Vector3(thumbSide * .012, -.012, .002), d = t[0].position.clone().sub(a), len = d.length();
+      const w = new T.Group(); w.position.copy(a); w.quaternion.setFromUnitVectors(new T.Vector3(0, -1, 0), d.normalize()); w.userData.__armPad = 1; A.wr.add(w);
+      tube(w, [[-len, .0125], [-len * .5, .016], [0, .015]], skin, .8); }
+    bone(t[0], tl, .0122, .0108); bone(t[1], .03, .0108, .009);
+    ball(t[1], .009, skin, 0, -.03, 0);
+  }
+  return rig;
+}
+function makeManRig() { return hawaRealArms(makeManRigBase()); }
+function makeManRigBase() {
   const P = PCFG, root = new T.Group();
   const dk = (hex, f) => new T.Color(hex).multiplyScalar(f);
   const RND = P.rounded === true;   

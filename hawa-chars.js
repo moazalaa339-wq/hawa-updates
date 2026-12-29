@@ -111,7 +111,10 @@
     } else if (kind === 'medal') {
       put('chest', Cy(0.03, 0.03, 0.012, 12), M(pick(0xf5c542), 0.3, 0.7, 0x6b4a00), 0.1, 0.13, 0.158, PI / 2, 0, 0); put('chest', B(0.025, 0.05, 0.01), M(0xdc2626, 0.8), 0.1, 0.17, 0.155);
     } else if (kind === 'gloves') {
-      const g = M(pick(0x111827), 0.8); for (const n of ['lWrist', 'rWrist']) { const p = put(n, Sp(0.055), g, 0, -0.04, 0); if (p) p.scale.set(1, 1.1, 1); }
+      /* v2.89.116: الجوانتي على شكل الإيد نفسها (مش كورة فوقها) */
+      const g = M(pick(0x111827), 0.8); g.flatShading = false;
+      for (const n of ['lWrist', 'rWrist']) { const w = J(n); if (!w) continue; const src = []; w.traverse(o => { if (o.isMesh && !o.userData.hawaAcc) src.push(o); });
+        for (const o of src) { const c = new T.Mesh(o.geometry, g); c.position.copy(o.position); c.quaternion.copy(o.quaternion); c.scale.copy(o.scale).multiply(new T.Vector3(1.12, 1.03, 1.12)); c.userData.hawaAcc = kind; c.castShadow = true; o.parent.add(c); out.push(c); } }
     } else if (kind === 'pouch') {
       put('pelvis', B(0.07, 0.1, 0.08), M(pick(0x78350f), 0.9), 0.17, -0.02, 0.02); put('pelvis', B(0.075, 0.03, 0.085), M(0x451a03, 0.9), 0.17, 0.03, 0.02);
     } else if (kind === 'foxtail') {

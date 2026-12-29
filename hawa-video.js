@@ -259,8 +259,18 @@
       });
       map.set(c.id, ch);
     }
+    const isGrpObj = !!grpDefOf(o);
+    if (isGrpObj) {
+      const nodes = g.userData.nodes || [], byNode = new Map();
+      for (const c of compsOf(o)) if (c.kind === 'node') { const n = nodeForComp(nodes, c); if (n) byNode.set(n, c.id); }
+      for (const n of nodes) {
+        if (!n.isMesh || n.userData.__proxy) continue;
+        let p = n; while (p && p !== g && !byNode.has(p)) p = p.parent;
+        if (p && p !== g) n.userData.compId = byNode.get(p); else delete n.userData.compId;
+      }
+    }
     // عطّل raycast على الـ mesh الأصلي + أي proxy عام لما فيه مكونات
-    const hasComps = compsOf(o).length > 0;
+    const hasComps = isGrpObj ? compsOf(o).some(c => c.kind !== 'node') : compsOf(o).length > 0;
     g.traverse(n => {
       if (!n.isMesh) return;
       if (n.userData && n.userData.compId) return;
@@ -558,6 +568,15 @@
      لقطة كاملة من المشروع المفتوح (من غير ui = الوقت/الكاميرا) بعد كل تعديل، ومقارنتها بالنص الكامل،
      ورسالة بتوصف العملية: تحريك / لف / تكبير / كي فريم / بارامتر ملف / إضافة / حذف ... */
   const VH = { undo: [], redo: [], last: null, timer: 0, busy: false, max: 60, ready: false };
+  /* النصوص الكبيرة (ملفات base64 / أكواد) بتتخزن مرة واحدة، واللقطات بتشاور عليها برقم — بدل نسخة كاملة في كل خطوة */
+  const BIG = new Map(); let BIGR = [];
+  function bigIn(v) {
+    if (typeof v !== 'string' || v.length < 2000) return v;
+    let i = BIG.get(v);
+    if (i === undefined) { i = BIGR.push(v) - 1; BIG.set(v, i); }
+    return '\u0001B' + i;
+  }
+  function bigOut(k, v) { return (typeof v === 'string' && v.charCodeAt(0) === 1 && v[1] === 'B') ? BIGR[+v.slice(2)] : v; }
   function vhSnap() {
     if (!cur) return null;
     const ui = cur.ui; cur.ui = undefined;
@@ -565,7 +584,7 @@
     try {
       s = JSON.stringify(cur, function (k, v) {
         if (k === 'ui' || k === 'dirty' || (k && String(k).charAt(0) === '_')) return undefined;
-        return v;
+        return bigIn(v);
       });
     } catch (_) {}
     cur.ui = ui;
@@ -578,6 +597,7 @@
   function vhReset() {
     clearTimeout(VH.timer);
     VH.undo = []; VH.redo = []; VH.last = null; VH.ready = false; VH.busy = false;
+    BIG.clear(); BIGR = [];
     if (cur) {
       VH.timer = setTimeout(function () {
         VH.ready = true;
@@ -688,7 +708,7 @@
     } catch (_) {}
     VH.busy = true; clearTimeout(VH.timer);
     try {
-      const p = JSON.parse(snap);
+      const p = JSON.parse(snap, bigOut);
       if (!p || typeof p !== 'object' || !Array.isArray(p.objs)) {
         tip('⚠ لقطة تراجع غير صالحة');
         return;
@@ -836,7 +856,7 @@
     const seen = new Set();
     p.groups = p.groups.filter(g => g && g.id != null && !seen.has(String(g.id)) && seen.add(String(g.id))).map(g => ({
       id: String(g.id), name: String(g.name || 'مجموعة').slice(0, 40),
-      parent: g.parent == null ? null : String(g.parent), open: g.open !== false
+      parent: g.parent == null ? null : String(g.parent), open: g.open !== false, pick: !!g.pick
     }));
     const has = id => p.groups.some(x => x.id === id);
     for (const g of p.groups) if (g.parent === g.id || !has(g.parent)) g.parent = null;
@@ -928,7 +948,17 @@
         try { d = (VB.sdefs() || []).find(x => String(x.id) === sid); } catch (_) {}
       }
       if (!d) d = sdefById(b.def);
-      return d ? { kind: 'sobj', def: JSON.parse(JSON.stringify(d)) } : null;
+      if (d) {
+        // لو شكل الكائن ما اتبنيش في المعاينة (بيطلع مكعب) → خد نسخة من شكله الحي في البناء بدل المكعب
+        try {
+          if (!hasShape(safeSobj(d)) && VB.liveMesh) {
+            const geo = captureGeo(VB.liveMesh(b.id));
+            if (geo) return { kind: 'geo', geo: geo };
+          }
+        } catch (_) {}
+        return { kind: 'sobj', def: JSON.parse(JSON.stringify(d)) };
+      }
+      return null;
     }
     const k = String(m.key);
     if ((VB.DEF && VB.DEF[k]) || k.indexOf('pf:') === 0 || k === 'player') return { kind: 'ready', key: k };
@@ -941,7 +971,21 @@
     const bySrc = new Map();
     for (const o of p.objs) if (o.src) bySrc.set(o.src, o);
     const hid = new Set((p.delSrc || []).map(String));
-    for (const b of snap) {
+    // مجموعات البناء → مجموعات قائمة المشهد (بنفس الاسم والتداخل) للكائنات الجديدة فقط
+const bg = new Map(((VB.groups && VB.groups()) || []).map(g => [g.id, g]));
+if (!Array.isArray(p.groups)) p.groups = [];
+const useGroup = (gid, seen) => {
+const g = gid != null ? bg.get(String(gid)) : null;
+if (!g || (seen = seen || new Set()).has(g.id)) return null;
+seen.add(g.id);
+const id = 'GB' + g.id;
+if (!p.groups.some(x => x.id === id)) {
+const parent = useGroup(g.parent, seen);
+p.groups.push({ id: id, name: String(g.name || 'مجموعة').slice(0, 40), parent: parent, open: g.open, pick: !!g.pick });
+}
+return id;
+};
+for (const b of snap) {
       if (hid.has(String(b.id))) continue; // اتمسح من Hawa Video → ما يرجعش تاني
       const m = mapBuild(b);
       const vis = visOf(b, m, p);
@@ -950,11 +994,11 @@
         p.objs.push({
           id: 'o' + (p.nid++), kind: m.kind, key: m.key, label: b.name, name: b.name,
           pos: b.pos.slice(), rot: b.rot.slice(), scl: b.scl.slice(), track: [], armed: true,
-          mode: 'global', lt: 0, open: false, layers: [], src: b.id, edited: false, color: b.color || null, vis: vis
+          mode: 'global', lt: 0, open: false, layers: [], src: b.id, edited: false, color: b.color || null, vis: vis, base: !!b.base, grp: useGroup(b.grp)
         });
       } else {
         // الاسم دايماً بيتحدّث من البناء (حتى لو الكائن اتعدّل)
-        o.name = b.name;
+        o.name = b.name; o.base = !!b.base;
         if (vis) o.vis = vis;   // الشكل بيتحدّث وقت ما يتفتح المشروع، ولو اتمسح من البناء بيفضل المحفوظ
         if (!o.edited && !o.track.length) {
           // ما اتعدّلش جوه الكات سين → بياخد أحدث وضع من البناء
@@ -1023,6 +1067,18 @@
   /* ---------- معاينة الكائنات ---------- */
   function safeSobj(def) {
     try { return VB.buildSobjGhost(def); } catch (e) { console.warn('hawa-video sobj', e); return null; }
+  }
+  // هل الشكل المبني فيه مجسم حقيقي؟ (غير المكعب الاحتياطي placeholder)
+  function hasShape(root) {
+    if (!root) return false;
+    let f = false;
+    try {
+      root.traverse(n => {
+        if (f || (n.userData && n.userData.__placeholder) || n.visible === false) return;
+        if (n.isMesh || n.isSprite || n.isLine || n.isLineSegments || n.isPoints) f = true;
+      });
+    } catch (_) {}
+    return f;
   }
   // ينسخ الشكل المرئي من كائن جاهز (من غير المكعب الاحتياطي اللي بيتخفي) داخل المجموعة
   function addShapeFrom(g, src, unit) {
@@ -1140,13 +1196,28 @@
     }
     return g;
   }
+  function grpDefOf(o) {
+    if (o.kind !== 'sobj' || !window.HawaGroups) return null;
+    const d = (o.vis && o.vis.def) || sdefById(o.key);
+    return d && window.HawaGroups.isGroupCode(d.code) ? d : null;
+  }
   function buildPreview(o) {
     if (o.kind === 'fx') return buildFx(o);
     const g = new THREE.Group();
+    // كائن مجموعة: يتبني من كوده عشان أجزاءه بأسمائها ومحاورها، ومعاها تعديلات البناء
+    const gd = grpDefOf(o);
+    if (gd) {
+      if (!o.grpXf && o.src && window.HawaEngine) {
+        const b = window.HawaEngine.S.objs.find(x => String(x.id) === String(o.src));
+        if (b && b.grpXf) o.grpXf = JSON.parse(JSON.stringify(b.grpXf));
+      }
+      const root = safeSobj(Object.assign({}, gd, { grpXf: o.grpXf }));
+      if (root && hasShape(root)) { g.add(root.clone(true)); return g; }
+    }
     // كائن جاي من البناء: بنعرض نفس الشكل اللي في البناء بالظبط (موديلات محوّلة، كائنات برمجية، أي نوع)
     const dUnit = (o.kind === 'ready' && VB.DEF && VB.DEF[String(o.key)]) ? VB.DEF[String(o.key)].s : null;
     // الشكل المحفوظ جوه المشروع الأول (مستقل عن البناء)، وبعدين الحي من البناء لو مفيش نسخة
-    if (o.vis && o.vis.kind === 'sobj' && o.vis.def) { const root = safeSobj(o.vis.def); if (root) { g.add(root.clone(true)); return g; } }
+    if (o.vis && o.vis.kind === 'sobj' && o.vis.def) { const root = safeSobj(o.vis.def); if (root && hasShape(root)) { g.add(root.clone(true)); return g; } }
     if (o.vis && o.vis.kind === 'geo' && addGeo(g, o.vis.geo)) return g;
     if (o.src && VB.liveMesh && addShapeFrom(g, VB.liveMesh(o.src), dUnit)) return g;
     if (o.kind === 'ready') {
@@ -1179,7 +1250,7 @@
     } else if (o.kind === 'sobj') {
       const def = (o.vis && o.vis.def) || sdefById(o.key);
       const root = def ? safeSobj(def) : null;
-      if (root) g.add(root.clone(true));
+      if (root) g.add(root.clone(true));   // آخر حل: لو مفيش شكل حقيقي هيبان المكعب الاحتياطي
     }
     if (!g.children.length && !compsOf(o).length) {
       console.warn('hawa-video: معاينة فاضية للكائن', o.kind, o.key);
@@ -1260,7 +1331,7 @@
     if (st.gmode === 'move' && gzSpace() === 'local') return os[0];
     return null;
   }
-  function gzQuat(o) { return new THREE.Quaternion().setFromEuler(new THREE.Euler((o.rot[0] || 0) * Math.PI / 180, (o.rot[1] || 0) * Math.PI / 180, (o.rot[2] || 0) * Math.PI / 180, o.kind === 'camera' ? 'YXZ' : 'XYZ')); }
+  function gzQuat(o) { return new THREE.Quaternion().setFromEuler(new THREE.Euler((o.rot[0] || 0) * Math.PI / 180, (o.rot[1] || 0) * Math.PI / 180, (o.rot[2] || 0) * Math.PI / 180, (o.kind === 'camera' || o.base) ? 'YXZ' : 'XYZ')); }
   function axW(i) { const v = axV(i), o = gzLocalOn(); return o ? v.applyQuaternion(gzQuat(o)) : v; }
   function gzMat(c) { const m = new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: .95 }); m.userData.base = c; return m; }
   function gzHit() { const m = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0 }); m.userData.hit = true; return m; }
@@ -1394,6 +1465,11 @@
       const ch = gr.userData.compMap.get(st.selComp.cid);
       if (ch) { gr.updateMatrixWorld(true); ch.getWorldPosition(g.position); }
     }
+    // جزء من كائن مجموعة: المحاور على الجزء نفسه
+    if (st.selComp && st.selComp.oid === o.id && grpDefOf(o)) {
+      const c = compById(o, st.selComp.cid), n = c && c.kind === 'node' ? nodeForComp(gr.userData.nodes || [], c) : null;
+      if (n) { gr.updateMatrixWorld(true); n.getWorldPosition(g.position); }
+    }
     { const lo = gzLocalOn(); if (lo) g.quaternion.copy(gzQuat(lo)); else g.quaternion.identity(); }
     g.scale.setScalar(Math.max(.3, s.ecam.position.distanceTo(g.position) * .085));
     for (const p of g.userData.parts) p.visible = p.userData.gm === st.gmode || (st.gmode === 'scale' && p.userData.gm === 'uniform');
@@ -1418,16 +1494,16 @@
     const cv = $('#hvCv'), pipCv = $('#hvPip');
     if (!cv || !pipCv || typeof THREE === 'undefined') return null;
     const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     const pipR = new THREE.WebGLRenderer({ canvas: pipCv, antialias: true });
-    pipR.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    pipR.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#0d1626');
     // الإضاءة من العالم نفسه (السماء والأرض والضباب بتتغيّر مع الوقت من اليوم) — مفيش شمس منفصلة
     const hemi = new THREE.HemisphereLight(0xdbeafe, 0x334155, 1.15); scene.add(hemi);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: '#56694f', roughness: 1 }));
     ground.rotation.x = -Math.PI / 2; scene.add(ground);
-    const grid = new THREE.GridHelper(200, 200, 0x3b4b63, 0x2a3850); grid.position.y = .01; grid.layers.set(1); scene.add(grid);
+    const grid = new THREE.GridHelper(200, 200, 0x3b4b63, 0x2a3850); grid.position.y = .01; grid.layers.set(1); /* v2.89.131: الشبكة مش بتتضاف للعالم */
     const frust = buildFrustum(); scene.add(frust);
     const world = new THREE.Group(); scene.add(world);
     const ecam = new THREE.PerspectiveCamera(50, 1, .05, 800);
@@ -1488,6 +1564,11 @@
     g.traverse(n => { n.userData.oid = o.id; });
     stage.groups.set(o.id, g);
     stage.world.add(g);
+    if (!o.grpListed && grpDefOf(o) && g.userData.nodes.some(n => n.userData.hg)) {
+      o.grpListed = true;
+      if (!compsOf(o).some(c => c.kind === 'node')) o.comps = compsOf(o).concat(nodeCompsFrom(o));
+      o.compOpen = true;
+    }
     return g;
   }
   function syncGroups() {
@@ -1532,7 +1613,7 @@
   function applyXf(g, o, a) {
     const dp = a ? a.dp : [0, 0, 0], dr = a ? a.dr : [0, 0, 0];
     g.position.set(o.pos[0] + dp[0], o.pos[1] + dp[1], o.pos[2] + dp[2]);
-    g.rotation.set((o.rot[0] + dr[0]) * D2R, (o.rot[1] + dr[1]) * D2R, (o.rot[2] + dr[2]) * D2R, o.kind === 'camera' ? 'YXZ' : 'XYZ');
+    g.rotation.set((o.rot[0] + dr[0]) * D2R, (o.rot[1] + dr[1]) * D2R, (o.rot[2] + dr[2]) * D2R, (o.kind === 'camera' || o.base) ? 'YXZ' : 'XYZ');
     const ds = (a && a.ds) || [0, 0, 0];
     if (o.kind !== 'camera') g.scale.set(o.scl[0] + ds[0], o.scl[1] + ds[1], o.scl[2] + ds[2]);
   }
@@ -1841,6 +1922,18 @@
         }
       });
       _tpw.addEventListener('change', ev => {
+        const gb = ev.target.closest('[data-tpg]');
+        if (gb) {
+          const f = tpFind(); if (!f) return;
+          for (const o of grpMembers(gb.dataset.tpg)) {
+            if (o.id === f.p.id) continue;
+            const has = (f.sg.kids || []).some(k => k.oid === o.id);
+            if (gb.checked && !has && !tpReason(f.p, f.sg, o)) tpBind(f.p, f.sg, o);
+            else if (!gb.checked && has) tpUnbind(f.p, f.sg, o.id);
+          }
+          touch(); evalObjects(); renderTL(); renderPane(true); renderTPPicker(true);
+          return;
+        }
         const cb = ev.target.closest('[data-tpk]'); if (!cb) return;
         const f = tpFind(); if (!f) return;
         if (cb.checked) { if (!tpBind(f.p, f.sg, oById(cb.dataset.tpk))) cb.checked = false; }
@@ -1896,6 +1989,12 @@
     const grpOf = o => { const gi = oGrpOf(o); const g = gi != null ? grpById(gi) : null; return g ? g.name : ''; };
     const bound = new Set((sg.kids || []).map(k => k.oid));
     let list = '';
+    for (const gr of cur.groups) {
+      const mem = grpMembers(gr.id).filter(o => o.id !== p.id);
+      if (!mem.length || (q && !String(gr.name).toLowerCase().includes(q))) continue;
+      const all = mem.every(o => bound.has(o.id));
+      list += `<label class="hv-tp-row"><input type="checkbox" data-tpg="${esc(gr.id)}"${all ? ' checked' : ''}><span>📁 ${esc(gr.name)}</span><small>مجموعة · ${mem.length}</small></label>`;
+    }
     for (const o of cur.objs) {
       if (o.id === p.id) continue; // الكاميرا مسموحة كابن
       if (q && !((o.name || '').toLowerCase().includes(q) || grpOf(o).toLowerCase().includes(q))) continue;
@@ -1904,6 +2003,7 @@
       list += `<label class="hv-tp-row${why ? ' dis' : ''}" title="${esc(why)}">`
         + `<input type="checkbox" data-tpk="${esc(o.id)}"${isOn ? ' checked' : ''}${why ? ' disabled' : ''}>`
         + `<span>${objIcon(o)} ${esc(o.name)}</span>`
+        + (grpDefOf(o) ? '<small>🧩 كائن مجموعة</small>' : '')
         + (grpOf(o) ? `<small>📁 ${esc(grpOf(o))}</small>` : '')
         + (why ? `<em>${esc(why)}</em>` : '') + `</label>`;
     }
@@ -1936,6 +2036,10 @@
     if (!g) return [];
     const nodes = g.userData.nodes || [];
     const out = [];
+    if (nodes.some(n => n.userData.hg)) {
+      nodes.forEach((n, i) => { if (n.userData.hg) out.push(newComp(n.userData.hg.label, { kind: 'node', shape: 'node', ref: i, nodeName: n.name, pos: [0, 0, 0], rot: [0, 0, 0], scl: [1, 1, 1] })); });
+      return out;
+    }
     nodes.forEach((n, i) => {
       if (!n.isMesh || n.userData.compId || n.userData.__proxy || n.userData.__compPick) return;
       if (n.parent && n.parent.userData && n.parent.userData.isCompRoot) return;
@@ -1950,6 +2054,10 @@
     return c.nodeName ? (nodes.find(x => x.name === c.nodeName) || null) : null;
   }
   function applyNodeComps(g, o) {
+    applyNodeCompsBase(g, o);
+    if (window.HawaGroups) window.HawaGroups.restretch(g);
+  }
+  function applyNodeCompsBase(g, o) {
     const nodes = g.userData.nodes || [];
     const t = timeOf(o);
     const acc = new Map();
@@ -2035,7 +2143,7 @@
     const r = { pos: [0, 0, 0], rot: [0, 0, 0] };
     (o.tl || []).forEach((ch, j) => {
       if (j === skipIdx || !ch.track.length) return;
-      const s = sampleTrack(ch.track, t, o.kind === 'camera' ? 'YXZ' : 'XYZ', false, null);
+      const s = sampleTrack(ch.track, t, (o.kind === 'camera' || o.base) ? 'YXZ' : 'XYZ', false, null);
       if (!s) return;
       for (let i = 0; i < 3; i++) { r.pos[i] += s.pos[i]; r.rot[i] += s.rot[i]; }
     });
@@ -2043,7 +2151,7 @@
   }
   // الوضع الأساسي عند زمن معيّن: من كيز الأساسية، أو الوضع الثابت لو مفيش كيز
   function baseValsAt(o, t) {
-    if (o.track.length) return sampleTrack(o.track, t, o.kind === 'camera' ? 'YXZ' : 'XYZ', false, null) || baseVals(o);
+    if (o.track.length) return sampleTrack(o.track, t, (o.kind === 'camera' || o.base) ? 'YXZ' : 'XYZ', false, null) || baseVals(o);
     return o.basePose || { pos: o.pos.slice(), rot: o.rot.slice(), scl: o.scl.slice() };
   }
   // القيمة اللي هتتكتب في الكي = الوضع المعروض ناقص الأساسي وباقي الطبقات
@@ -2130,7 +2238,7 @@
     }
     if (!TR(o).length) putKey(o, 0, startValFor(o), .001, 'man');
     const tr = TR(o);
-    const order = o.kind === 'camera' ? 'YXZ' : 'XYZ';
+    const order = (o.kind === 'camera' || o.base) ? 'YXZ' : 'XYZ';
     const here = tr.find(k => Math.abs(k.t - t) <= SAME);
     if (!here && t > .002) {
       const was = sampleTrack(tr, t, order, false, null);
@@ -2433,7 +2541,7 @@
     if (st.drag && (st.drag.type === 'xf' || st.drag.type === 'gz') && st.drag.start) {
       if (st.drag.start.some(s => s.o === o || (s.o && s.o.id === o.id))) return;
     }
-    const order = o.kind === 'camera' ? 'YXZ' : 'XYZ';
+    const order = (o.kind === 'camera' || o.base) ? 'YXZ' : 'XYZ';
     const hasTL = !!(o.tl && o.tl.length);
     const lastTrack = trackLastT(o.track);
     // بعد آخر كي في المسار الأساسي: الكائن حر — ما نرجّعش الوضع من الكيز
@@ -2767,7 +2875,7 @@
       const tr = o.track;
       const win = tr.filter(k => k.t >= t0 - SAME && k.t <= t1 + SAME).sort((a, b) => a.t - b.t);
       if (!win.length) continue;
-      const P0 = sampleTrack(tr, t0, o.kind === 'camera' ? 'YXZ' : 'XYZ', !!o.lockK, null);
+      const P0 = sampleTrack(tr, t0, (o.kind === 'camera' || o.base) ? 'YXZ' : 'XYZ', !!o.lockK, null);
       if (!P0) continue;
       const dk = win.map(k => {
         const v = keyVals(k);
@@ -3746,7 +3854,7 @@
     if (bestC) {
       try {
         const oo = oById(bestC.oid);
-        if (!oo || !oo.compOpen) return { oid: bestC.oid, cid: null, proxy: bestC.proxy, dist: bestC.dist };
+        if (!oo || !partsPickable(oo)) return { oid: bestC.oid, cid: null, proxy: bestC.proxy, dist: bestC.dist };
       } catch (_) {}
       return bestC;
     }
@@ -3757,6 +3865,8 @@
     }
     return f;
   }
+  // كائن المجموعة: الأجزاء بتتحدد لما «الكل» يكون مقفول · غيره: لما المكونات تكون مفتوحة
+  function partsPickable(o) { return grpDefOf(o) ? o.grpAll === false : !!o.compOpen; }
   function pickAt(e) { const h = pickHit(e); return h ? h.oid : null; }
   function groundAtY(e, y) {
     stage.ray.setFromCamera(toNdc(e), stage.ecam);
@@ -3917,8 +4027,7 @@
       if (p) {
         const py = (p.y != null ? p.y : 0);
         const o = addObject(st.armed.kind, st.armed.key, [snapTo(p.x, .5), py, snapTo(p.z, .5)]);
-        if (o) { select([o.id]); touch(); syncRecUi(); }
-        if (!e.shiftKey) disarm(); else hint('➕ اضغط تاني لتحط نسخة (Esc للخروج)');
+        if (o) { touch(); syncRecUi(); renderTL(); syncXfPanel(); hint('✔ اتحط — اضغط تاني لنسخة، أو «إلغاء الوضع» (Esc)'); }
       }
       return;
     }
@@ -3998,7 +4107,7 @@
     if (st.tool === 'boxsel' || st.tool === 'boxdel' || !oid) {
       // v2.89.23: التحديد المحيطي (المستطيل) ممنوع في Hawa Editor
       // v2.89.39: لمس على مكان فاضي (ضغطة سريعة من غير سحب) = إلغاء التحديد والمحاور
-      if (e.pointerType === 'touch' && !oid && !st.armed && st.sel.length) {
+      if (!oid && !st.armed && st.sel.length) { /* v2.89.131: ماوس ولمس */
         const sx = e.clientX, sy = e.clientY, t0 = Date.now(), pid = e.pointerId;
         const done = ev => {
           if (ev.pointerId !== pid) return;
@@ -4033,18 +4142,24 @@
         if (ev.pointerId !== pid) return;
         stop();
         if (dead || Date.now() < _rotGuardUntil) return;
-        if (Date.now() - t0 < 400 && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 10) { if (!st.sel.includes(oid)) select([oid]); }
+        if (Date.now() - t0 < 400 && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 10) { if (!st.sel.includes(oid)) { const pg = pickGroupOf(oid); if (pg) selGroupMembers(pg.id); else select([oid]); }
+          const to = oById(oid);
+          if (to && grpDefOf(to) && to.grpAll === false && hit && hit.cid && compById(to, hit.cid)) { st.selComp = { oid: oid, cid: hit.cid }; renderTL(); renderScenes(); renderPane(true); } }
       };
       window.addEventListener('pointerup', done); window.addEventListener('pointercancel', abort); window.addEventListener('pointerdown', other, true);
       return;
     }
+    const pg = pickGroupOf(oid);
     if (e.shiftKey || e.ctrlKey || e.metaKey) {
-      const set = st.sel.slice();
-      const i = set.indexOf(oid);
-      if (i >= 0) set.splice(i, 1); else set.push(oid);
-      select(set);
+      if (pg) selGroupMembers(pg.id, true);
+      else {
+        const set = st.sel.slice();
+        const i = set.indexOf(oid);
+        if (i >= 0) set.splice(i, 1); else set.push(oid);
+        select(set);
+      }
     } else if (!st.sel.includes(oid)) {
-      select([oid]);
+      if (pg) selGroupMembers(pg.id); else select([oid]);
       // v2.89.23: على اللمس: أول ضغطة تحدد الكائن بس، والسحب بعدها
       if (e.pointerType === 'touch') return;
     }
@@ -4058,7 +4173,7 @@
     // الافتراضي: الكائن كامل ومتماسك. تحديد جزء فقط لو المكونات مفتوحة (compOpen) أو Alt مضغوط
     if (hit && oid !== 'cam' && !(e.shiftKey || e.ctrlKey || e.metaKey)) {
       const oo = oById(oid);
-      const allowPart = !!(oo && (oo.compOpen || e.altKey));
+      const allowPart = !!(oo && (partsPickable(oo) || e.altKey));
       const wantC = (allowPart && hit.cid && oo && compById(oo, hit.cid)) ? hit.cid : null;
       const curC = (st.selComp && st.selComp.oid === oid) ? st.selComp.cid : null;
       if (wantC !== curC) {
@@ -4104,7 +4219,7 @@
     const d = st.drag;
     if (!d || (e.pointerType && e.pointerType !== 'mouse')) return;
     d.vx = e.clientX; d.vy = e.clientY;
-    if (document.pointerLockElement || !el || !el.requestPointerLock) return;
+    return; // المؤشر يفضل ظاهر أثناء التحديد والسحب (بدون pointer lock)
     try {
       d.lockReq = true; st.dragLockOnly = true;
       const p = el.requestPointerLock();
@@ -4358,11 +4473,8 @@
     st.pend = null; pendUi(false);
     if (stage && stage.ghost) stage.ghost.visible = false;
     if (!o) return false;
-    if (window.HawaMobPlace && window.HawaMobPlace.active()) {
-      touch(); syncRecUi(); try { tip('✔ اتحط — كمّل أو اضغط «إلغاء الوضع»'); } catch (_) {}
-    } else {
-      select([o.id]); touch(); syncRecUi(); disarm();
-    }
+    touch(); syncRecUi(); renderTL(); syncXfPanel();
+    try { tip('✔ اتحط — كمّل أو اضغط «إلغاء الوضع»'); } catch (_) {}
     return true;
   }
   function pendUi(on) {
@@ -4381,7 +4493,6 @@
         if (st.pendDup) { const ids = st.pendDup; st.pendDup = null; pendUi(false); try { deleteObjs(ids); } catch (_) {} return; }
         st.pend = null; pendUi(false);
         if (stage && stage.ghost) stage.ghost.visible = false;
-        if (!(window.HawaMobPlace && window.HawaMobPlace.active())) disarm();
       });
     }
     w.hidden = !on;
@@ -4635,12 +4746,16 @@
     for (const id of want) {
       const g = stage.groups.get(id);
       if (!g) continue;
-      let b = stage.boxes.get(id);
+      let b = stage.boxes.get(id), fresh = false;
       if (!b) {
+        fresh = true;
         b = new THREE.BoxHelper(g, id === 'cam' ? 0xfb923c : 0x2de2c4);
         b.layers.set(1); stage.scene.add(b); stage.boxes.set(id, b);
       }
-      b.update();
+      // update() بتلف على كل نقط الموديل: بس لما الكائن يتحرك، أو كل 12 فريم لحركة الأجزاء
+      g.updateMatrixWorld();
+      const mk = g.matrixWorld.elements.join();
+      if (fresh || b.userData.mk !== mk || (stage.fn || 0) % 12 === 0) { b.userData.mk = mk; b.update(); }
     }
   }
 
@@ -5136,6 +5251,11 @@
     const g = stage.groups.get(o.id) || ensureGroup(o);
     if (!g || !g.userData.nodes) return null;
     g.updateMatrixWorld(true);
+    const first = g.userData.nodes.find(n => n.userData.hg);
+    if (window.HawaGroups && first) {
+      const type = first.userData.hg.connected ? 'مجموعة متصلة' : 'مجموعة منفصلة';
+      return window.HawaGroups.parts(g).map(p => Object.assign({ id: '#' + g.userData.nodes.findIndex(n => n.userData.hg && n.userData.hg.key === p.key), type }, p));
+    }
     return g.userData.nodes.map((n, i) => {
       const b = new THREE.Box3().setFromObject(n);
       const sz = b.isEmpty() ? [0, 0, 0] : [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z].map(v => +v.toFixed(2));
@@ -5154,7 +5274,7 @@
     if (pwState || typeof THREE === 'undefined') return;
     const cv = $('#hvPwCv'); if (!cv) return;
     const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     pwState = { renderer: renderer, cam: new THREE.PerspectiveCamera(55, 16 / 9, .05, 800) };
   }
   function pwResize() {
@@ -5401,9 +5521,24 @@
   function safeRun(name, fn) {
     try { fn(); } catch (e) { if (!RUN_WARN.has(name)) { RUN_WARN.add(name); console.warn('[hawa-video] ' + name, e); } }
   }
+  /* وإنت واقف ومفيش لمس ولا تشغيل: 15 فريم كفاية (الجهاز ما يسخنش ولا يهنج) */
+  let _lastInput = 0, _lastDraw = 0;
+  const _held = new Set();
+  const _poke = e => {
+    _lastInput = performance.now();
+    if (e.type === 'pointerdown') _held.add('p' + e.pointerId);
+    else if (e.type === 'pointerup' || e.type === 'pointercancel') _held.delete('p' + e.pointerId);
+    else if (e.type === 'keydown') _held.add(e.code);
+    else if (e.type === 'keyup') _held.delete(e.code);
+  };
+  for (const ev of ['pointerdown', 'pointerup', 'pointercancel', 'pointermove', 'wheel', 'keydown', 'keyup', 'touchmove', 'input', 'click'])
+    window.addEventListener(ev, _poke, { capture: true, passive: true });
+  window.addEventListener('blur', () => _held.clear());
   function frame(now) {
     requestAnimationFrame(frame);
-    if (!stage || !stage.active) return;
+    if (!stage || !stage.active || document.hidden) return;
+    if (cur && !st.playing && !st.recording && !_held.size && now - _lastInput > 1500 && now - _lastDraw < 66) return;
+    _lastDraw = now;
     if (exportJob) return;   // أثناء التصدير: الفيوير بيقف عشان الفيديو يتسجل بسلاسة (المشهد بيتحسب في التصدير نفسه)
     // من غير مشروع (قائمة المشاريع): لوبي — شخصية المحرك تتنفس والكاميرا بتلف حولها
     if (!cur) {
@@ -5442,7 +5577,8 @@
     if (camG) camG.visible = camWasV;
     const cg = stage.groups.get('cam');
     stage.fn = (stage.fn || 0) + 1;
-    if (cg && stage.fn % 2 === 0) {
+    if (stage.fn % 30 === 1) safeRun('perf', perfTune);
+    if (cg && stage.fn % (stage.heavy ? 6 : 2) === 0) {
       const hidden = [];
       const hide = o => { if (o) { hidden.push([o, o.visible]); o.visible = false; } };
       hide(cg); stage.boxes.forEach(b => hide(b)); hide(stage.ghost);
@@ -5463,6 +5599,16 @@
     try { applyCamFxUi(); } catch (_) {}
     if (pwOn) { renderPlayWin(); pwSync(); }
     updateHead();
+  }
+  /* v2.89.131: لو المثلثات كتير نقلل دقة الرسم عشان مايهنجش، ونرجّعها لما المشهد يخف */
+  function perfTune() {
+    const tris = stage.renderer.info.render.triangles;
+    const heavy = stage.heavy ? tris > 150000 : tris > 250000;
+    if (heavy === !!stage.heavy) return;
+    stage.heavy = heavy;
+    const pr = heavy ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+    stage.renderer.setPixelRatio(pr); stage.pipR.setPixelRatio(pr);
+    resizeStage();
   }
   function updateHead() {
     if (!cur) return;
@@ -5512,8 +5658,14 @@ function setToolUi(tool) {
 
   /* ---------- فترات بارامترية (لأي كائن عنده بارامترات) ---------- */
   // استخراج Game.defineParams([...]) من كود الكائن البرمجي
+  const SCHEMA_C = new Map();
   function schemaOf(code) {
     if (!code || typeof code !== 'string') return [];
+    let r = SCHEMA_C.get(code);
+    if (!r) { if (SCHEMA_C.size > 200) SCHEMA_C.clear(); SCHEMA_C.set(code, r = schemaParse(code)); }
+    return r;
+  }
+  function schemaParse(code) {
     try {
       // أنماط شائعة: Game.defineParams( [...] ) أو defineParams( [...] ) أو P.defineParams
       // أو params: [ ... ] داخل كائن التصدير
@@ -5633,12 +5785,12 @@ function setToolUi(tool) {
       for (const m of mats) {
         if (!m) continue;
         if (colorStr && m.color && m.color.set) {
-          try { m.color.set(colorStr); m.needsUpdate = true; } catch (_) {}
+          try { m.color.set(colorStr); } catch (_) {}
         }
         if (op != null && isFinite(op)) {
-          m.transparent = op < 0.999;
+          const tr = op < 0.999;
+          if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; }
           m.opacity = clamp(op, 0, 1);
-          m.needsUpdate = true;
         }
       }
     });
@@ -6251,13 +6403,20 @@ function setToolUi(tool) {
     const comps = compsOf(o);
     const hasComps = comps.length > 0;
     const chk = st.view === 'pick' ? `<span class="hv-chk${(cur.pick || []).indexOf(o.id) >= 0 ? ' on' : ''}" data-pick="${id}" title="يظهر في الشريط الزمني"></span>` : '';
+    const isGrpObj = !!grpDefOf(o);
     const arrow = hasComps
       ? `<span class="hv-scn-arrow" data-compopen="${id}" title="مكونات الكائن">${o.compOpen ? '▾' : '▸'}</span>`
       : '';
     const undoBtn = (!isCam && o.compUndo && o.compUndo.length)
       ? `<button type="button" class="hv-btn hv-comp-undo" data-scnact="compundo" data-id="${id}" title="استرجاع آخر مكون اتمسح (${o.compUndo.length})">↩</button>`
       : '';
-    let h = `<button type="button" class="hv-scn${isSel ? ' on' : ''}${isCam ? ' cam' : ''}${hasComps ? ' has-comps' : ''}" data-scn="${id}" title="${isCam ? 'الكاميرا' : 'اضغط للتحديد · Ctrl/Shift لتحديد متعدد · كليك يمين للقائمة'}">${chk}${arrow}<span>${objIcon(o)}</span><b data-fit>${esc(o.name)}</b><em>${o.mode === 'private' ? '🔒' : '🌐'}${hasComps ? ' · ' + comps.length : ''}</em>${undoBtn}</button>`;
+    const outBtn = (!isCam && oGrpOf(o) != null)
+      ? `<span role="button" class="hv-scn-out" data-scnout="${id}" title="إخراج من المجموعة" aria-label="إخراج من المجموعة">✕</span>`
+      : '';
+    let h = isGrpObj
+      /* كائن «مجموعة»: نفس صف المجموعات (سهم + عدد الأجزاء + زر الكل) */
+      ? `<div class="hv-scn-grp${isSel ? ' on' : ''}" data-scn="${id}" title="اضغط للتحديد · كليك يمين للقائمة">${chk}${arrow}<span class="hv-scn-gico">📁</span><b data-fit>${esc(o.name)}</b><em class="hv-scn-cnt">${comps.length}</em>${undoBtn}${window.HawaGroups.btn('data-partsall', id, window.HawaGroups.allOn(o))}${outBtn}</div>`
+      : `<button type="button" class="hv-scn${isSel ? ' on' : ''}${isCam ? ' cam' : ''}${hasComps ? ' has-comps' : ''}" data-scn="${id}" title="${isCam ? 'الكاميرا' : 'اضغط للتحديد · Ctrl/Shift لتحديد متعدد · كليك يمين للقائمة'}">${chk}${arrow}<span>${objIcon(o)}</span><b data-fit>${esc(o.name)}</b><em>${o.mode === 'private' ? '🔒' : '🌐'}${hasComps ? ' · ' + comps.length : ''}</em>${outBtn}${undoBtn}</button>`;
     // تحديد متعدد: زر حذف واحد بس
     if (String(st.scnMenu).indexOf('multi:') === 0 && isSel && st.sel.filter(x => x !== 'cam')[0] === o.id) {
       h += `<div class="hv-scn-menu"><button type="button" class="hv-btn danger" data-scnact="delmulti">🗑 حذف المحدد (${st.sel.filter(x => x !== 'cam').length})</button></div>`;
@@ -6308,7 +6467,10 @@ function setToolUi(tool) {
     } else {
       h += `<div class="hv-scn-grp${cls}" data-grp="${gid}" title="اضغط: تحديد كل اللي جواها · دبل كليك: تغيير الاسم · كليك يمين: قائمة · اسحبها لفوق أو تحت عشان ترتّبها">`
         + `${chk}<span class="hv-scn-arrow" data-grpopen="${gid}" title="فتح / قفل">${(g.open || (_scnF && _scnF.open.has(g.id))) ? '▾' : '▸'}</span>`
-        + `<span class="hv-scn-gico">📁</span><b data-fit data-grpname="${gid}">${esc(g.name)}</b><em class="hv-scn-cnt">${mem.length}</em></div>`;
+        + `<span class="hv-scn-gico">📁</span><b data-fit data-grpname="${gid}">${esc(g.name)}</b><em class="hv-scn-cnt">${mem.length}</em>`
+        + `<button type="button" data-grpall="${gid}" title="تحديد المجموعة كلها" aria-pressed="${!!g.pick}" style="margin-inline-start:auto;flex:none;border:1px solid ${g.pick ? '#2de2c4' : '#555'};background:${g.pick ? '#2de2c433' : 'transparent'};color:${g.pick ? '#2de2c4' : '#999'};border-radius:6px;font-size:11px;padding:1px 7px;cursor:pointer">${g.pick ? '☑ الكل' : '☐ الكل'}</button>`
+        + (!mem.length && !cur.groups.some(x => x.parent === g.id) ? `<span role="button" class="hv-scn-out" data-scnact="grpdelempty" data-id="${gid}" title="حذف المجموعة الفاضية" aria-label="حذف المجموعة الفاضية">✕</span>` : '')
+        + `</div>`;
     }
     if (st.scnMenu === g.id) {
       h += `<div class="hv-scn-menu hv-scn-gmenu">`
@@ -6364,6 +6526,13 @@ function setToolUi(tool) {
     }
   }
   // تحديد كل الكائنات اللي جوه المجموعة (Ctrl/Shift = تبديل متعدد)
+  // أعلى مجموعة مفعّل عليها «الكل» فوق الكائن (نفس وضع البناء)
+  function pickGroupOf(oid) {
+    const o = oById(oid);
+    let g = o ? grpById(oGrpOf(o)) : null, out = null;
+    for (let i = 0; g && i < 50; i++) { if (g.pick) out = g; g = grpById(gParentOf(g)); }
+    return out;
+  }
   function selGroupMembers(gid, add) {
     const ids = grpMembers(gid).map(o => o.id);
     if (!Array.isArray(st.selGroups)) st.selGroups = [];
@@ -6473,6 +6642,13 @@ function setToolUi(tool) {
     if (z) return { el: z, cls: 'hv-drop-in', parent: null, anchor: null, pos: 'end' };
     return null;
   }
+  // المجموعة الجديدة تظهر أول القائمة (الكاميرا بتفضل أول صف)
+  function grpToTop(gid) {
+    const ord = ordList().filter(id => id !== gid);
+    ord.splice(ord[0] === 'cam' ? 1 : 0, 0, gid);
+    cur.order = ord;
+    syncObjsOrder(cur);
+  }
   function groupSel() {
     const objs = selObjs().filter(o => o.kind !== 'camera');
     if (!objs.length) { tip('اختار كائنات الأول (من القائمة أو من المسرح)'); return; }
@@ -6482,6 +6658,7 @@ function setToolUi(tool) {
     const g = { id: newGid(), name: nextGrpName(), parent: parent, open: true };
     cur.groups.push(g);
     for (const o of objs) o.grp = g.id;
+    grpToTop(g.id);
     touch(); renderTL();
     hint('📦 اتجمّعوا ' + objs.length + ' كائن في ' + g.name);
   }
@@ -6528,6 +6705,7 @@ function setToolUi(tool) {
       st.scnMenu = null;
       const g = { id: newGid(), name: nextGrpName(), parent: null, open: true };
       cur.groups.push(g);
+      grpToTop(g.id);
       st.grpEdit = g.id; st.grpFocus = true;
       touch(); renderTL();
       hint('اكتب اسم المجموعة وبعدين Enter');
@@ -6568,6 +6746,7 @@ function setToolUi(tool) {
     }
     if (act === 'grpung') { grpUngroup(id); return; }
     if (act === 'grpdel') { grpDeleteAll(id); return; }
+    if (act === 'grpdelempty') { grpDeleteAll(id, true); return; }
     const o = oById(id);
     if (!o) { renderScenes(); return; }
     if (act === 'del') { deleteObjs([o.id]); return; }
@@ -6635,12 +6814,34 @@ function setToolUi(tool) {
       const pk = e.target.closest('[data-pick],[data-pickgrp]');
       if (pk) { if (pk.hasAttribute('data-pickgrp')) pickGroupToggle(pk.dataset.pickgrp); else pickToggle(pk.dataset.pick); touch(); renderTL(); return; }
       if (e.target.closest('input')) return;
+      const ob = e.target.closest('[data-scnout]');
+      if (ob) {
+        const o = oById(ob.dataset.scnout), g = o && grpById(oGrpOf(o));
+        st.scnMenu = null;
+        if (g && scnPlace({ type: 'obj', id: o.id }, { parent: gParentOf(g), anchor: g.id, pos: 'before' })) renderScenes();
+        return;
+      }
+      const ga = e.target.closest('[data-grpall]');
+      if (ga) {
+        const g = grpById(ga.dataset.grpall);
+        if (g) { g.pick = !g.pick; touch(); if (g.pick) selGroupMembers(g.id); else renderScenes(); }
+        return;
+      }
       const op = e.target.closest('[data-grpopen]');
       if (op) { const g = grpById(op.dataset.grpopen); if (g) { g.open = !g.open; touch(); renderScenes(); } return; }
       const cop = e.target.closest('[data-compopen]');
       if (cop) {
         const oo = oById(cop.dataset.compopen);
         if (oo) { oo.compOpen = !oo.compOpen; touch(); renderScenes(); }
+        return;
+      }
+      const pa = e.target.closest('[data-partsall]');
+      if (pa) {
+        const oo = oById(pa.dataset.partsall);
+        if (oo) {
+          oo.grpAll = oo.grpAll === false; st.selComp = null; st.scnMenu = null; touch();
+          select([oo.id], { reveal: false }); renderScenes(); renderTL(); renderPane(true);
+        }
         return;
       }
       const act = e.target.closest('[data-scnact]');
@@ -6731,7 +6932,7 @@ function setToolUi(tool) {
     // السحب بالماوس: كائن أو مجموعة → على مجموعة / كائن (يدخل مجموعته) / المكان الفاضي (يطلع للجذر)
     box.addEventListener('pointerdown', e => {
       if (e.button !== 0 || !cur) return;
-      if (e.target.closest('input,[data-grpopen],[data-scnact],[data-pick],[data-pickgrp],.hv-scn-menu')) return;
+      if (e.target.closest('input,[data-partsall],[data-compopen],[data-grpopen],[data-grpall],[data-scnact],[data-scnout],[data-pick],[data-pickgrp],.hv-scn-menu')) return;
       const row = e.target.closest('[data-scn],[data-grp]');
       if (!row) return;
       const isGrp = row.hasAttribute('data-grp');
@@ -7359,6 +7560,12 @@ function setToolUi(tool) {
     const defsUsed = new Map();
     if (isPhoneNow()) { L.push('📱 تنبيه: هذا ملف التلقائي الخاص بالموبايل (PHONE). نفس ملف الكمبيوتر بالظبط (نفس القواعد + معلومات المشهد والكائنات والأكواد الحالية) لكن أي زر أو تحكم أو تفاعل لازم يكون زر على الشاشة باللمس، وممنوع كيبورد/ماوس/hover.'); L.push(''); }
     L.push('هذا ملف توجيهات لـ Hawa Video. المطلوب منك: اكتب حركات / مؤثرات / مكونات بصيغة JSON صحيحة فقط.');
+    L.push('🎙 المايك والأوامر الصوتية (Game.speech / Game.voice) مش متاحة جوه ملفات Hawa Video (JSON حركة/مؤثر). لو المشهد محتاج أمر صوتي أو تفاعل مع المايك، اكتبه في قسم البرمجة أو الكائن البرمجي وسيبه يشغّل الحركة.');
+    L.push('');
+    L.push('✨ CREATIVE_VFX (إلزامي لأي مؤثر بصري): ممنوع المؤثرات الجاهزة أو التقليدية (glow / light / sparks / ring لوحدها).');
+    L.push('   اصنع كل مؤثر من الصفر بإبداع مكثف: ركّبه من parts كتير بأشكال وألوان وشفافية مختلفة (لحد 60 جزء)،');
+    L.push('   وحرّكه برمجياً بحركة type:"code" على مراحل (تمهيد ← ذروة ← تلاشي) بمنحنيات ناعمة، وخليه مختلف عن أي مؤثر تاني.');
+    L.push('   كل ملف لسه JSON واحد بهدف واحد. لو المستخدم طلب مؤثر بسيط أو جاهز صراحة، طلبه هو اللي يمشي.');
     L.push('');
     L.push('⚠ تحذير مهم جداً — شكل الرد (اقرأ بعناية):');
     L.push('1) كل ملف تردّه = كائن JSON واحد فقط. ممنوع مصفوفة [ {...}, {...} ].');
@@ -7596,7 +7803,7 @@ L.push('- الكائنات والأجزاء الموجودة استخدم أسم
       for (const d of defsUsed.values()) {
         L.push('--- تعريف [' + d.id + '] ' + d.name + ' ---');
         L.push('```js');
-        L.push(d.code || '');
+        L.push(String(d.code || '').startsWith('// HAWA_STATIC_GLB') ? '// موديل GLB ثابت — الكود محذوف، استخدمه بالاسم والموضع فقط' : (d.code || ''));
         L.push('```');
       }
     }
@@ -7636,7 +7843,7 @@ L.push('- pos = إزاحة بالمتر · rot = دوران بالدرجات · 
 L.push('- لو الكائن مش موجود في المشهد، بينزل تلقائي بأجزائه ومعاه التحريك.');
 L.push('');
 L.push('=== إنشاء أي كائن (مركّب من أجزاء) ===');
-L.push('- ضيف "parts" (لحد 60 جزء) وكل جزء بيتركّب على الكائن، فتقدر تعمل أي كائن: ماكينة، شخصية، سفينة، زهرة، أو أي فكرة.');
+L.push('- ضيف "parts" (لحد 60 جزء) وكل جزء بيتركّب على الكائن، فتقدر تعمل أي كائن: ماكينة، شخصية، سفينة، زهرة، أو أي فكرة. الشخصيات أجزاؤها متصلة ببعض من غير فجوات.');
 L.push('- أشكال الأجزاء: box, sphere, cylinder, cone, torus, ring, plane, tetra, octa, icosa. أي اسم تاني = مكعب.');
 L.push('- خصائص الجزء: geo (الشكل) · pos [x,y,z] (الموضع) · rot [x,y,z] (الدوران بالدرجات) · scl [x,y,z] أو رقم (الحجم) · color (#RRGGBB) · opacity (من 0 لـ 1) · spin [x,y,z] (دوران مستمر بالدرجة/ثانية) · pulse (من 0 لـ 1: نبض في الحجم).');
 L.push('- مثال شعلة (JSON صالح):');
@@ -9589,14 +9796,13 @@ L.push('- للأجزاء الموجودة استخدم أسماءها بالظب
 
   // بصمة المشروع للمقارنة: من غير وقت التشغيل (عشان التشغيل ما يعملش حفظ كل ثانية)
   function fingerprint(p) {
-    const x = serializeProject(p);
-    if (x.ui) x.ui.t = 0;
-    return JSON.stringify(x);
+    // من غير ui: تحريك الكاميرا مش تعديل (كان بيحفظ المشروع كله كل ثانية وإنت بتتحرك)
+    return JSON.stringify(p, (k, v) => ((k === 'ui' || k === 'dirty' || (k && k.charAt(0) === '_')) ? undefined : bigIn(v)));
   }
   let autoLast = null;
   // كل ثانية: لو المشروع اتغيّر بأي طريقة (حتى لو نسينا نعمل touch) بيتحفظ
   function autoSaveTick() {
-    if (!cur || !isActive() || st.playing || st.recording) return;
+    if (!cur || !isActive() || st.playing || st.recording || st.drag || document.hidden) return;
     const fp = fingerprint(cur);
     if (autoLast !== null && fp !== autoLast) touch();
     autoLast = fp;
@@ -10937,7 +11143,7 @@ L.push('- للأجزاء الموجودة استخدم أسماءها بالظب
     loadPlayer();   // الشخصية الرسمية (ملف official_character) — كانت متعرّفة ومش بتتنادى من غير ما نعرف
     if (window.__hawaVideoPending) { const pend = window.__hawaVideoPending; window.__hawaVideoPending = null; HV.importAll(pend); }
     startLoop();
-    setInterval(autoSaveTick, 1000);
+    setInterval(autoSaveTick, 2500);
     renderDock();
     const hostReady = !!document.getElementById('hvStage');
     if (!hostReady) console.warn('hawa-video: #hvStage مش موجود في الصفحة');

@@ -356,7 +356,7 @@ public class HawaLanPlugin extends Plugin {
                     JSONObject existing = null;
                     for (int i = 0; i < pl.length(); i++) {
                         JSONObject p = pl.getJSONObject(i);
-                        if (peerId.equals(p.optString("id")) || (!p.optBoolean("host") && pname.equals(p.optString("name")))) { existing = p; break; }
+                        if (peerId.equals(p.optString("id")) || (r.optBoolean("started") && !p.optBoolean("host") && pname.equals(p.optString("name")))) { existing = p; break; }
                     }
                     int slot = 0;
                     if (existing != null) { put(existing, "id", peerId); put(existing, "name", pname); slot = existing.optInt("slot"); }
@@ -371,6 +371,20 @@ public class HawaLanPlugin extends Plugin {
                     JSONObject o = ok(); put(o, "code", code); put(o, "peerId", peerId); put(o, "slot", slot);
                     put(o, "players", copy(pl)); put(o, "roomName", r.optString("name")); put(o, "hostId", r.optString("host"));
                     return res(200, o);
+                }
+                if (method.equals("POST") && path.equals("/api/lan/ready")) {
+                    JSONObject r = ROOMS.get(d.optString("code", "").trim().toUpperCase());
+                    if (r != null) {
+                        JSONArray pl = r.getJSONArray("players");
+                        for (int i = 0; i < pl.length(); i++) {
+                            JSONObject p = pl.getJSONObject(i);
+                            if (!p.optBoolean("host") && d.optString("peerId", "").equals(p.optString("id"))) {
+                                put(p, "ready", d.optBoolean("ready"));
+                                return res(200, ok());
+                            }
+                        }
+                    }
+                    return err(404, "اللاعب مش في الرووم");
                 }
                 if (method.equals("GET") && path.equals("/api/lan/rooms")) {
                     double t = now();

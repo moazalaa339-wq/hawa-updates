@@ -110,12 +110,21 @@ input.addr{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px so
 .vbtn.both{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
 .vbtn.both img{max-height:68%}
 .vbtn.down{filter:brightness(.8);transform:translate(-50%,-50%) scale(.95)}
-.vpad{position:absolute;border-radius:50%;background:radial-gradient(circle,rgba(255,228,241,.18),rgba(255,228,241,.06));
-  border:2px solid rgba(255,228,241,.45);transform:translate(-50%,-50%);touch-action:none;box-sizing:border-box}
+.vpad{position:absolute;transform:translate(-50%,-50%);touch-action:none;box-sizing:border-box}
+.vpad .vbase{position:absolute;inset:0;pointer-events:none;box-sizing:border-box;border-radius:50%;
+  background:radial-gradient(circle,rgba(255,228,241,.18),rgba(255,228,241,.06));border:2px solid rgba(255,228,241,.45)}
 .vpad .knob{position:absolute;left:50%;top:50%;width:38%;height:38%;border-radius:50%;transform:translate(-50%,-50%);
   background:linear-gradient(145deg,#ffe4f1,var(--pk));box-shadow:0 4px 10px -4px rgba(0,0,0,.7)}
-.vslide{position:absolute;border-radius:14px;background:rgba(255,228,241,.12);border:2px solid rgba(255,228,241,.4);
-  transform:translate(-50%,-50%);touch-action:none;box-sizing:border-box;overflow:hidden}
+.vslide{position:absolute;transform:translate(-50%,-50%);touch-action:none;box-sizing:border-box}
+.vslide .vbase{position:absolute;inset:0;pointer-events:none;box-sizing:border-box;border-radius:14px;overflow:hidden;
+  background:rgba(255,228,241,.12);border:2px solid rgba(255,228,241,.4)}
+.vslide .thumb{position:absolute;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;
+  background:linear-gradient(145deg,#ffe4f1,var(--pk));box-shadow:0 4px 10px -4px rgba(0,0,0,.7)}
+/* تصميم حر (SVG / صورة): القاعدة والمقبض/المؤشر بيتحكم فيهم التصميم بالكامل */
+.vbase>img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;display:block;pointer-events:none}
+.vbase.vsvg{background:none!important;border:none!important;border-radius:0!important;box-shadow:none!important;overflow:visible!important}
+.vbase>svg,.knob>svg,.thumb>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.knob.vsvg,.thumb.vsvg{background:none!important;box-shadow:none!important;border-radius:0!important}
 .vslide .fill{position:absolute;left:0;bottom:0;width:100%;height:0;background:linear-gradient(0deg,var(--pk),#ffe4f1);opacity:.85}
 .vslide.h .fill{top:0;left:0;bottom:0;width:0;height:100%}
 
@@ -1382,7 +1391,7 @@ input.addr{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px so
   function paintBtn(b, it) {
     var p = Object.assign({}, it, (S.props && S.props[String(it.id)]) || {});
     b.dataset.id = String(it.id);
-    b.className = 'vbtn' + (p.shape === 'circle' ? ' circle' : '');
+    b.className = 'vbtn' + (p.shape === 'circle' ? ' circle' : '') + (it.type === 'pad' ? ' vmouse' : '');
     b.innerHTML = '';
     b.style.clipPath = ''; b.style.borderRadius = ''; b.style.boxShadow = ''; b.style.background = ''; b.style.color = '';
     b.style.opacity = '';
@@ -1405,15 +1414,83 @@ input.addr{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px so
     b.style.width = num(p.w, 16) + '%';
     b.style.height = num(p.h, 8) + '%';
   }
+  /* جويستيك / سلايدر: تصميم حر كامل (SVG للقاعدة + SVG للمقبض + شكل/نقط/صورة/ألوان/حجم المقبض) — v2.89.94 */
+  function setSliderVis(node, v, isV) {
+    node._sv = v;
+    var f = node.querySelector('.fill');
+    if (f) { if (isV) f.style.height = (v * 100) + '%'; else f.style.width = (v * 100) + '%'; }
+    var t = node.querySelector('.thumb');
+    if (t) { if (isV) { t.style.left = '50%'; t.style.top = ((1 - v) * 100) + '%'; } else { t.style.top = '50%'; t.style.left = (v * 100) + '%'; } }
+  }
+  function paintCtl(b, it) {
+    var p = Object.assign({}, it, (S.props && S.props[String(it.id)]) || {});
+    var isJoy = it.type === 'joystick', isV = it.dir === 'v';
+    var SHP = window.HawaVRShapes;
+    b.innerHTML = '';
+    b.style.opacity = '';
+    var base = document.createElement('div');
+    base.className = 'vbase';
+    var svgMk = (p.svg && SHP && SHP.sanitizeSvg) ? SHP.sanitizeSvg(p.svg) : '';
+    if (svgMk) { base.innerHTML = svgMk; base.classList.add('vsvg'); }
+    else {
+      var clip = SHP ? SHP.clipPath(p.shape, p.points) : '';
+      if (clip) { base.style.clipPath = clip; base.style.borderRadius = '0'; base.style.border = 'none'; }
+      else if (SHP && SHP.radius(p.shape)) base.style.borderRadius = SHP.radius(p.shape);
+      if (p.bg) base.style.background = p.bg;
+      if (p.image) { var im = document.createElement('img'); im.src = p.image; im.alt = ''; im.draggable = false; base.appendChild(im); }
+    }
+    b.appendChild(base);
+    var knobSvg = (p.knobSvg && SHP && SHP.sanitizeSvg) ? SHP.sanitizeSvg(p.knobSvg) : '';
+    var ks = Number(p.ks);
+    if (isJoy) {
+      var k = document.createElement('div');
+      k.className = 'knob';
+      if (knobSvg) { k.innerHTML = knobSvg; k.classList.add('vsvg'); }
+      else if (p.fg) k.style.background = p.fg;
+      if (isFinite(ks) && ks > 0) { k.style.width = ks + '%'; k.style.height = ks + '%'; }
+      b.appendChild(k);
+    } else {
+      if (!svgMk && !p.nofill) {
+        var f = document.createElement('div');
+        f.className = 'fill';
+        if (p.fg) f.style.background = p.fg;
+        base.appendChild(f);
+      }
+      if (knobSvg || svgMk || p.thumb) {
+        var t = document.createElement('div');
+        t.className = 'thumb';
+        if (knobSvg) { t.innerHTML = knobSvg; t.classList.add('vsvg'); }
+        else if (p.fg) t.style.background = p.fg;
+        var tk = (isFinite(ks) && ks > 0) ? ks / 100 : 1;
+        if (isV) { t.style.width = (100 * tk) + '%'; t.style.aspectRatio = '1 / 1'; }
+        else { t.style.height = (100 * tk) + '%'; t.style.aspectRatio = '1 / 1'; }
+        b.appendChild(t);
+      }
+      setSliderVis(b, b._sv || 0, isV);
+    }
+    if (p.opacity != null && p.opacity !== '' && Number(p.opacity) < 1) b.style.opacity = String(Math.max(0.1, Number(p.opacity)));
+    b.style.left = num(p.x, 50) + '%';
+    b.style.top = num(p.y, 50) + '%';
+    if (isJoy) {
+      var jw = num(p.w, 30);
+      b.style.width = 'min(' + jw + '%, ' + jw + 'cqmin)';
+      b.style.height = '';
+      b.style.aspectRatio = '1 / 1';
+    } else {
+      b.style.width = num(p.w, isV ? 12 : 40) + '%';
+      b.style.height = num(p.h, isV ? 40 : 8) + '%';
+    }
+  }
+  function paintAny(n, it) { if (it.type === 'joystick' || it.type === 'slider') paintCtl(n, it); else paintBtn(n, it); }
   /* خصائص من الكود وقت التشغيل: بتتطبق على الأزرار الموجودة من غير ما تعيد الرسم */
   function applyProps(map) {
     var sig = JSON.stringify(map || {});
     if (sig === S.propsSig) return;
     S.propsSig = sig;
     S.props = map || {};
-    Array.prototype.slice.call(el.pad.querySelectorAll('.vbtn')).forEach(function (n) {
+    Array.prototype.slice.call(el.pad.querySelectorAll('.vbtn, .vpad, .vslide')).forEach(function (n) {
       var it = S.itemsById[n.dataset.id];
-      if (it) paintBtn(n, it);
+      if (it) paintAny(n, it);
     });
   }
 
@@ -1428,24 +1505,13 @@ input.addr{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px so
       if (it.type === 'joystick') {
         b = document.createElement('div');
         b.className = 'vpad';
-        b.innerHTML = '<div class="knob"></div>';
-        b.style.left = (Number(it.x) || 50) + '%';
-        b.style.top = (Number(it.y) || 50) + '%';
-        var jw = Number(it.w) || 30;
-        // الجويستيك دايرة: قطرها بالنسبة للجانب الأصغر من المنطقة (عشان ما يطلعش برا في الأفقي)
-        b.style.width = jw + '%';
-        b.style.width = 'min(' + jw + '%, ' + jw + 'cqmin)';
-        b.style.aspectRatio = '1 / 1';
+        paintCtl(b, it);
         bindJoy(b, it.id);
       } else if (it.type === 'slider') {
         b = document.createElement('div');
         var isV = it.dir === 'v';
         b.className = 'vslide' + (isV ? '' : ' h');
-        b.innerHTML = '<div class="fill"></div>';
-        b.style.left = (Number(it.x) || 50) + '%';
-        b.style.top = (Number(it.y) || 50) + '%';
-        b.style.width = (Number(it.w) || (isV ? 12 : 40)) + '%';
-        b.style.height = (Number(it.h) || (isV ? 40 : 8)) + '%';
+        paintCtl(b, it);
         bindSlider(b, it.id, isV);
       } else if (it.type === 'pad') {
         b = document.createElement('div');
@@ -1521,8 +1587,7 @@ input.addr{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px so
       var r = node.getBoundingClientRect();
       var v = isV ? (r.bottom - e.clientY) / r.height : (e.clientX - r.left) / r.width;
       v = Math.max(0, Math.min(1, v));
-      var f = node.querySelector('.fill');
-      if (f) { if (isV) f.style.height = (v * 100) + '%'; else f.style.width = (v * 100) + '%'; }
+      setSliderVis(node, v, isV);
       return v;
     }
     function move(e) { e.preventDefault(); queueValue(id, val(e)); }

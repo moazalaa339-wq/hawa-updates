@@ -1300,3 +1300,7 @@ body.hv-on [id="sceneLayerBar"] {
 
 /* v2.89.58: أزرار طريقة تأكيد الوضع — موبايل فقط */
 .hv-mobonly { display: none !important; }
+
+/* زر ✕: إخراج من المجموعة / حذف مجموعة فاضية */
+.hv-scn-out{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;border:1px solid #6b2b3a;border-radius:6px;color:#ff8095;font-size:11px;cursor:pointer}
+.hv-scn-out:hover{background:#ff5a7433}

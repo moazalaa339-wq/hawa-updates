@@ -141,7 +141,7 @@
 
   // Esc يفضّي التحديد (من غير ما يقطع باقي اختصارات المحرر)
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape' || !total()) return;
+    if (e.key !== 'Escape' || !total() || document.querySelector('#hawaAdvEditor, .hwv-overlay')) return;
     var t = e.target;
     if (t && t.matches && t.matches('input,textarea,select,[contenteditable="true"]')) return;
     clearAll();

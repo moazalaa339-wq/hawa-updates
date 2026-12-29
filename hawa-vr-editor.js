@@ -53,6 +53,10 @@
         shape: shp() ? shp().cleanShape(it.shape) : (it.shape === 'circle' ? 'circle' : 'rect'),
         bg: cleanColor(it.bg), fg: cleanColor(it.fg), image: cleanImage(it.image), opacity: cleanOpacity(it.opacity),
         svg: String(it.svg || '').slice(0, 20000),
+        knobSvg: String(it.knobSvg || '').slice(0, 20000),
+        dsig: String(it.dsig || '').slice(0, 24),
+        ks: (isFinite(Number(it.ks)) && Number(it.ks) > 0) ? clamp(Number(it.ks), 5, 300, 0) : 0,
+        nofill: !!it.nofill,
         x: clamp(Number(it.x), -30, 130, 50),
         y: clamp(Number(it.y), -30, 130, 50),
         w: clamp(Number(it.w), 0.5, 150, 16),
@@ -173,7 +177,8 @@
   function toPhone(it) {
     var base = { id: it.id, label: it.label, x: it.x, y: it.y, w: it.w, h: it.h, shape: it.shape, points: it.points || '', temp: !!it.temp,
                  type: it.type || 'button', dir: it.dir || 'h',
-                 bg: it.bg || '', fg: it.fg || '', image: it.image || '', opacity: cleanOpacity(it.opacity), svg: it.svg || '' };
+                 bg: it.bg || '', fg: it.fg || '', image: it.image || '', opacity: cleanOpacity(it.opacity), svg: it.svg || '',
+                 knobSvg: it.knobSvg || '', ks: it.ks || 0, nofill: !!it.nofill };
     // اختيار المستخدم من المحرر بيكسب على الـ bind (الـ bind بيشتغل كقيمة افتراضية بس)
     var bound = resolveBind(it);
     if (it.bg) delete bound.bg;
@@ -425,6 +430,15 @@
     '#vrEd .vre-item.sld{background:rgba(255,228,241,.12);border:2px solid rgba(255,228,241,.4);box-sizing:border-box;border-radius:14px;color:transparent}',
     '#vrEd .vre-fill{position:absolute;left:0;bottom:0;width:100%;height:50%;background:linear-gradient(0deg,#f472b6,#ffe4f1);opacity:.85;pointer-events:none}',
     '#vrEd .vre-fill.h{top:0;left:0;bottom:0;width:50%;height:100%}',
+    '#vrEd .vre-item.joy,#vrEd .vre-item.sld{background:none;border:none;box-shadow:none;overflow:visible;border-radius:0}',
+    '#vrEd .vre-base{position:absolute;inset:0;pointer-events:none;box-sizing:border-box;overflow:hidden}',
+    '#vrEd .vre-item.joy>.vre-base{border-radius:50%;background:radial-gradient(circle,rgba(255,228,241,.18),rgba(255,228,241,.06));border:2px solid rgba(255,228,241,.45)}',
+    '#vrEd .vre-item.sld>.vre-base{border-radius:14px;background:rgba(255,228,241,.12);border:2px solid rgba(255,228,241,.4)}',
+    '#vrEd .vre-base.vsvg{background:none!important;border:none!important;border-radius:0!important;overflow:visible!important}',
+    '#vrEd .vre-base>img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;display:block}',
+    '#vrEd .vre-base>svg,#vrEd .vre-knob>svg,#vrEd .vre-thumb>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}',
+    '#vrEd .vre-knob.vsvg,#vrEd .vre-thumb.vsvg{background:none!important;box-shadow:none!important;border-radius:0!important}',
+    '#vrEd .vre-thumb{position:absolute;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;background:linear-gradient(145deg,#ffe4f1,#f472b6);box-shadow:0 4px 10px -4px rgba(0,0,0,.7)}',
     '#vrEd .vre-cap{position:absolute;transform:translate(-50%,-100%);font:700 10px/1.2 Cairo,system-ui,sans-serif;color:#f4efe4;background:rgba(15,23,42,.75);padding:1px 6px;border-radius:6px;white-space:nowrap;pointer-events:none}',
     '#vrEd .vre-tmp{position:absolute;transform:translateX(-50%);font:700 10px/1.2 Cairo,system-ui,sans-serif;color:#fbbf24;background:rgba(15,23,42,.75);padding:1px 6px;border-radius:6px;white-space:nowrap;pointer-events:none}',
     '#vrEd .vre-item.poly.sel{outline:none;filter:drop-shadow(0 0 3px #2de2c4) drop-shadow(0 0 1px #2de2c4)}',
@@ -496,7 +510,7 @@
     p.innerHTML =
       '<div class="sub"><span>ملفات Hawa VBC</span><span id="vrCount" class="mut">0</span></div>' +
       '<div class="row">' +
-        '<button type="button" id="vrDlAll" class="media-btn" title="تحميل كل ملفات القسم كـ ZIP">⬇ تحميل الكل</button>' +
+        '<button type="button" id="vrDlAll" class="media-btn" title="تحميل كل ملفات القسم كـ ZIP">⬇ تحميل جميع الملفات</button>' +
         '<button type="button" id="vrNew" class="pri">＋ ملف جديد</button>' +
         '<button type="button" id="vrUp">⬆ رفع</button>' +
         '<button type="button" id="vrAuto" title="تلقائي: ملف للـ AI فيه العالم وكل أكواد الأقسام">⬇ تلقائي</button>' +
@@ -749,7 +763,9 @@
     var v = vr();
     var added = 0;
     decls.forEach(function (d) {
-      if (v.items.some(function (i) { return i.id === d.id; })) return;
+      var exIt = null;
+      v.items.forEach(function (i) { if (i.id === d.id) exIt = i; });
+      if (exIt) { if (d.design && applyDesign(exIt, d.design)) added++; return; }
       if (v.items.length >= 256) return;
       var k = v.items.length;
       var size = d.type === 'joystick' ? { w: 30, h: 30 * PHONE_RATIO }
@@ -761,6 +777,7 @@
         x: 50, y: clamp(18 + k * 11, 5, 90, 50),
         w: size.w, h: size.h
       });
+      applyDesign(v.items[v.items.length - 1], d.design, true);
       added++;
     });
     return added;
@@ -1221,6 +1238,12 @@
               '<div id="vreSvgBox"><label>تصميم الزر بالكود (SVG)<textarea id="vreSvg" rows="5" spellcheck="false" placeholder="<svg viewBox=&quot;0 0 100 100&quot;>…</svg>"></textarea></label>' +
                 '<div class="vre-row"><button type="button" id="vreSvgApply">تطبيق التصميم</button><button type="button" id="vreSvgClear">مسح</button></div>' +
                 '<div class="vre-tip">أي شكل أو مسار أو تدرج أو حركة SVG (animate) بيتعرض جوه الزر. الكود بيتنظف من السكربتات.</div></div>' +
+              '<div id="vreKnobBox" hidden>' +
+                '<label>تصميم المقبض/المؤشر بالكود (SVG)<textarea id="vreKnobSvg" rows="4" spellcheck="false" placeholder="<svg viewBox=&quot;0 0 100 100&quot;>…</svg>"></textarea></label>' +
+                '<div class="vre-row"><button type="button" id="vreKnobApply">تطبيق</button><button type="button" id="vreKnobClear">مسح</button></div>' +
+                '<label>حجم المقبض % (0 = افتراضي)<input id="vreKs" type="number" min="0" max="300" step="1"></label>' +
+                '<label id="vreNoFillL"><input id="vreNoFill" type="checkbox"> إخفاء تعبئة السلايدر</label>' +
+              '</div>' +
               '<label>المركز X %<input id="vreX_" type="number" min="-30" max="130" step="0.5"></label>' +
               '<label>المركز Y %<input id="vreY_" type="number" min="-30" max="130" step="0.5"></label>' +
               '<label>العرض %<input id="vreW" type="number" min="0.5" max="150" step="0.5"></label>' +
@@ -1281,6 +1304,36 @@
       document.getElementById('vreSvg').value = '';
       renderItems();
     });
+    ov.querySelector('#vreKnobApply').addEventListener('click', function () {
+      var it = ed.sel ? find(ed.sel) : null;
+      if (!it) return;
+      var v = String(document.getElementById('vreKnobSvg').value || '');
+      if (!v.trim()) { it.knobSvg = ''; renderItems(); return; }
+      var clean = shp() ? shp().sanitizeSvg(v) : '';
+      if (!clean) { engTip('الكود ده مش SVG صالح (لازم يبدأ بـ <svg>)'); return; }
+      it.knobSvg = v.slice(0, 20000);
+      renderItems();
+    });
+    ov.querySelector('#vreKnobClear').addEventListener('click', function () {
+      var it = ed.sel ? find(ed.sel) : null;
+      if (!it) return;
+      it.knobSvg = '';
+      document.getElementById('vreKnobSvg').value = '';
+      renderItems();
+    });
+    ov.querySelector('#vreKs').addEventListener('input', function (e) {
+      var it = ed.sel ? find(ed.sel) : null;
+      if (!it) return;
+      var n = Number(e.target.value);
+      it.ks = (isFinite(n) && n > 0) ? clamp(n, 5, 300, 0) : 0;
+      renderItems();
+    });
+    ov.querySelector('#vreNoFill').addEventListener('change', function (e) {
+      var it = ed.sel ? find(ed.sel) : null;
+      if (!it) return;
+      it.nofill = !!e.target.checked;
+      renderItems();
+    });
     ov.querySelector('#vreShape').addEventListener('change', function (e) { upd('shape', e.target.value); });
     ov.querySelector('#vreX_').addEventListener('input', function (e) { upd('x', +e.target.value); });
     ov.querySelector('#vreY_').addEventListener('input', function (e) { upd('y', +e.target.value); });
@@ -1331,9 +1384,48 @@
 
   /* قراءة تصريحات الشكل من كود الملف: // @vr button id=lamp shape=circle label=تنوير/إطفاء
      (الـ label لازم يكون آخر حاجة في السطر) */
+  function designSig(d) { var t = JSON.stringify(d || {}), h = 0; for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return String(h); }
+  function applyDesign(it, d, force) {
+    if (!d || !it) return false;
+    var sig = designSig(d);
+    if (!force && it.dsig === sig) return false;
+    ['svg', 'knobSvg', 'x', 'y', 'w', 'h', 'ks'].forEach(function (k) { if (d[k] != null) it[k] = d[k]; });
+    if (it.type === 'joystick') it.h = it.w * PHONE_RATIO;
+    if (d.svg != null || d.knobSvg != null) it.shape = 'circle';
+    it.dsig = sig;
+    return true;
+  }
+  /* بيحدّث العناصر الموجودة من تصميم الملف لو التصميم اتغيّر (أو لسه ما اتطبقش) */
+  function syncDesigns(list) {
+    var changed = false;
+    try {
+      ensureVrFiles().forEach(function (sc) {
+        parseDecls(sc && sc.code).forEach(function (d) {
+          if (!d.design) return;
+          list.forEach(function (it) { if (it.id === d.id && applyDesign(it, d.design)) changed = true; });
+        });
+      });
+    } catch (_) {}
+    return changed;
+  }
   function parseDecls(code) {
     var out = [];
     if (!code || typeof code !== 'string') return out;
+    /* v2.89.95: تصميم جاهز من الملف نفسه — يظهر في «عرض وتعديل» والموبايل من غير ما الكود يشتغل:
+         // @vr-design id=drive x=24 y=66 w=40 h=.. ks=34
+         // @vr-svg id=drive <svg …>…</svg>        (قاعدة الزر/الجويستيك/السلايدر)
+         // @vr-knob id=drive <svg …>…</svg>       (مقبض الجويستيك / مؤشر السلايدر) */
+    var designs = {};
+    var dre = /^[ \t]*\/\/[ \t]*@vr-(design|svg|knob)[ \t]+id=(\S+)[ \t]*(.*)$/gm, dm;
+    while ((dm = dre.exec(code))) {
+      var dd = designs[dm[2]] || (designs[dm[2]] = {});
+      if (dm[1] === 'svg') dd.svg = dm[3].slice(0, 20000);
+      else if (dm[1] === 'knob') dd.knobSvg = dm[3].slice(0, 20000);
+      else ['x', 'y', 'w', 'h', 'ks'].forEach(function (k) {
+        var mm = new RegExp('(?:^|\\s)' + k + '=(-?[0-9.]+)').exec(dm[3]);
+        if (mm && isFinite(+mm[1])) dd[k] = +mm[1];
+      });
+    }
     var re = /^[ \t]*\/\/[ \t]*@vr[ \t]+(\S+)[ \t]+(.+)$/gm;
     var m;
     while ((m = re.exec(code)) && out.length < 128) {
@@ -1348,6 +1440,7 @@
       var kind = String(m[1]).toLowerCase();
       if (['button', 'joystick', 'slider', 'pad'].indexOf(kind) < 0) kind = 'button';
       out.push({
+        design: designs[String(id)] || null,
         type: kind,
         id: String(id).slice(0, 40),
         shape: shp() ? shp().cleanShape(shape) : (shape === 'circle' ? 'circle' : 'rect'),
@@ -1411,6 +1504,7 @@
     if (d.type === 'joystick') { it.w = 30; it.h = 30 * PHONE_RATIO; }
     if (d.type === 'slider') { if (d.dir === 'v') { it.w = 12; it.h = 40; } else { it.w = 44; it.h = 8; } }
     if (d.type === 'pad') { it.w = 40; it.h = 30; }
+    applyDesign(it, d.design, true);
     ed.draft.push(it);
     select(it.id);
     renderItems();
@@ -1440,12 +1534,12 @@
       var n = document.createElement('div');
       var isJoy = it.type === 'joystick', isSld = it.type === 'slider';
       var isPad = it.type === 'pad';
-      var svgMk = (!isJoy && !isSld && it.svg && shp()) ? shp().sanitizeSvg(it.svg) : '';
-      var clip = (isJoy || isSld || svgMk) ? '' : (shp() ? shp().clipPath(it.shape, it.points) : '');
-      n.className = 'vre-item ' + (it.kind === 'obj' ? 'obj' : 'btn') + (isJoy ? ' joy circle' : isSld ? ' sld' : (it.shape === 'circle' ? ' circle' : '')) + (isPad ? ' pad' : '') + (clip ? ' poly' : '') + (ed.sel === it.id ? ' sel' : '');
+      var isCtlItem = isJoy || isSld;
+      var svgMk = (!isCtlItem && it.svg && shp()) ? shp().sanitizeSvg(it.svg) : '';
+      var clip = (isCtlItem || svgMk) ? '' : (shp() ? shp().clipPath(it.shape, it.points) : '');
+      n.className = 'vre-item ' + (it.kind === 'obj' ? 'obj' : 'btn') + (isJoy ? ' joy' : isSld ? ' sld' : (it.shape === 'circle' ? ' circle' : '')) + (isPad ? ' pad' : '') + (clip ? ' poly' : '') + (ed.sel === it.id ? ' sel' : '');
       n.dataset.id = it.id;
-      if (isJoy) n.innerHTML = '<div class="vre-knob"></div>';
-      else if (isSld) n.innerHTML = '<div class="vre-fill' + (it.dir === 'v' ? '' : ' h') + '"></div>';
+      if (isCtlItem) paintCtlPreview(n, it);
       else paintStyle(n, it);
       if (svgMk) { n.classList.add('vsvg'); n.insertAdjacentHTML('afterbegin', svgMk); }
       place(n, it);
@@ -1465,7 +1559,8 @@
         cap.style.top = (it.y - it.h / 2 - 0.8) + '%';
         scr.appendChild(cap);
       }
-      if (clip) { n.style.clipPath = clip; n.style.borderRadius = '0'; }
+      if (isCtlItem) { /* الشكل بيتطبق على طبقة القاعدة جوه paintCtlPreview */ }
+      else if (clip) { n.style.clipPath = clip; n.style.borderRadius = '0'; }
       else if (shp() && shp().radius(it.shape)) n.style.borderRadius = shp().radius(it.shape);
       var rz = document.createElement('button');
       rz.type = 'button';
@@ -1499,6 +1594,54 @@
   }
 
   /* يرسم تصميم الزر على شاشة البناء بنفس طريقة الموبايل (الصورة فوق والنص تحت) */
+  /* معاينة جويستيك/سلايدر بنفس منطق الموبايل (قاعدة + مقبض/مؤشر) — تصميم حر */
+  function paintCtlPreview(n, it) {
+    var isJoy = it.type === 'joystick', isV = it.dir === 'v';
+    var SH = shp();
+    n.innerHTML = '';
+    var base = document.createElement('div');
+    base.className = 'vre-base';
+    var svgMk = (it.svg && SH) ? SH.sanitizeSvg(it.svg) : '';
+    if (svgMk) { base.innerHTML = svgMk; base.classList.add('vsvg'); }
+    else {
+      var clip = SH ? SH.clipPath(it.shape, it.points) : '';
+      if (clip) { base.style.clipPath = clip; base.style.borderRadius = '0'; base.style.border = 'none'; }
+      else if (SH && SH.radius(it.shape)) base.style.borderRadius = SH.radius(it.shape);
+      if (it.bg) base.style.background = it.bg;
+      if (it.image) { var im = document.createElement('img'); im.src = it.image; im.alt = ''; im.draggable = false; base.appendChild(im); }
+    }
+    n.appendChild(base);
+    var kSvg = (it.knobSvg && SH) ? SH.sanitizeSvg(it.knobSvg) : '';
+    var ks = Number(it.ks);
+    if (isJoy) {
+      var k = document.createElement('div');
+      k.className = 'vre-knob';
+      if (kSvg) { k.innerHTML = kSvg; k.classList.add('vsvg'); }
+      else if (it.fg) k.style.background = it.fg;
+      if (isFinite(ks) && ks > 0) { k.style.width = ks + '%'; k.style.height = ks + '%'; }
+      n.appendChild(k);
+    } else {
+      if (!svgMk && !it.nofill) {
+        var f = document.createElement('div');
+        f.className = 'vre-fill' + (isV ? '' : ' h');
+        if (it.fg) f.style.background = it.fg;
+        base.appendChild(f);
+      }
+      if (kSvg || svgMk) {
+        var t = document.createElement('div');
+        t.className = 'vre-thumb';
+        if (kSvg) { t.innerHTML = kSvg; t.classList.add('vsvg'); }
+        else if (it.fg) t.style.background = it.fg;
+        var tk = (isFinite(ks) && ks > 0) ? ks / 100 : 1;
+        if (isV) { t.style.width = (100 * tk) + '%'; t.style.left = '50%'; t.style.top = '50%'; }
+        else { t.style.height = (100 * tk) + '%'; t.style.top = '50%'; t.style.left = '50%'; }
+        t.style.aspectRatio = '1 / 1';
+        n.appendChild(t);
+      }
+    }
+    if (it.opacity != null && it.opacity < 1) n.style.opacity = String(it.opacity);
+  }
+
   function paintStyle(n, it) {
     if (it.bg) n.style.background = it.bg;
     if (it.fg) n.style.color = it.fg;
@@ -1595,21 +1738,32 @@
     document.getElementById('vreLbl').value = it.label;
     document.getElementById('vreId').value = it.id;
     document.getElementById('vreId').disabled = (it.kind !== 'btn');
-    document.getElementById('vreDraw').hidden = (it.type === 'joystick' || it.type === 'slider');
+    var isCtl0 = (it.type === 'joystick' || it.type === 'slider');
+    document.getElementById('vreDraw').hidden = false;
     var sb = document.getElementById('vreSvgBox');
-    if (sb) sb.hidden = (it.type === 'joystick' || it.type === 'slider');
+    if (sb) sb.hidden = false;
     var sv = document.getElementById('vreSvg');
     if (sv && document.activeElement !== sv) sv.value = it.svg || '';
+    var kb = document.getElementById('vreKnobBox');
+    if (kb) kb.hidden = !isCtl0;
+    var kv = document.getElementById('vreKnobSvg');
+    if (kv && document.activeElement !== kv) kv.value = it.knobSvg || '';
+    var kse = document.getElementById('vreKs');
+    if (kse && document.activeElement !== kse) kse.value = it.ks || 0;
+    var nfl = document.getElementById('vreNoFillL');
+    if (nfl) nfl.hidden = (it.type !== 'slider');
+    var nf = document.getElementById('vreNoFill');
+    if (nf) nf.checked = !!it.nofill;
     document.getElementById('vreShape').value = it.shape;
     document.getElementById('vreX_').value = round(it.x);
     document.getElementById('vreY_').value = round(it.y);
     document.getElementById('vreW').value = round(it.w);
     document.getElementById('vreH').value = round(it.h);
     var isCtl = (it.type === 'joystick' || it.type === 'slider');
-    document.getElementById('vreShape').disabled = isCtl;
+    document.getElementById('vreShape').disabled = false;
     document.getElementById('vreH').disabled = (it.type === 'joystick');
     var stl = document.getElementById('vreStyle');
-    if (stl) stl.hidden = isCtl;
+    if (stl) stl.hidden = false;
     document.getElementById('vreBg').value = it.bg || '#f472b6';
     document.getElementById('vreFg').value = it.fg || '#1d0712';
     document.getElementById('vreOp').value = Math.round(cleanOpacity(it.opacity) * 100);
@@ -1842,6 +1996,7 @@
     var v = vr();
     if (!v.enabled) { setEnabled(true); }
     ed.draft = JSON.parse(JSON.stringify(v.items));
+    syncDesigns(ed.draft);
     ed.sel = null;
     ed.open = true;
     layoutScreen();

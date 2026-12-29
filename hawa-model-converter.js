@@ -91,6 +91,7 @@
 
   function readAccessor(doc, idx) {
     const acc = doc.json.accessors[idx];
+    if (acc.sparse || acc.bufferView === undefined) return readSparse(doc, idx);
     const bv = doc.json.bufferViews[acc.bufferView];
     const [, size] = CT[acc.componentType];
     const n = NC[acc.type], stride = bv.byteStride || size * n;
@@ -113,6 +114,20 @@
       }
       if (norm) v = Math.max(v / maxV, -1);
       out[i * n + k] = v;
+    }
+    return out;
+  }
+
+  function readSparse(doc, idx) {
+    const acc = doc.json.accessors[idx], n = NC[acc.type];
+    const tmp = doc.json.accessors.length;
+    const part = a => { doc.json.accessors[tmp] = a; const r = readAccessor(doc, tmp); doc.json.accessors.length = tmp; return r; };
+    const out = acc.bufferView === undefined ? new Float32Array(acc.count * n) : part(Object.assign({}, acc, { sparse: undefined }));
+    const sp = acc.sparse;
+    if (sp) {
+      const ids = part({ bufferView: sp.indices.bufferView, byteOffset: sp.indices.byteOffset, componentType: sp.indices.componentType, type: 'SCALAR', count: sp.count });
+      const vals = part({ bufferView: sp.values.bufferView, byteOffset: sp.values.byteOffset, componentType: acc.componentType, normalized: acc.normalized, type: acc.type, count: sp.count });
+      for (let i = 0; i < sp.count; i++) out.set(vals.subarray(i * n, i * n + n), ids[i] * n);
     }
     return out;
   }
@@ -144,54 +159,177 @@
     }
     return null;
   }
-  /* يرجّع مادة الـ primitive: لون + خامة + لمعان + صورة اللون (data URL) */
+  /* ألوان glTF خطية (linear) والمحرك بيقراها sRGB — لازم تتحوّل وإلا بتطلع أغمق من الأصل */
+  const toSRGB = v => { v = Math.min(1, Math.max(0, +v || 0)); return v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055; };
+  const WRAP = { 33071: 1, 33648: 2 }; // غير كده = تكرار (الافتراضي في glTF)
+  function textureOf(doc, info, extFiles) {
+    const t = info && doc.json.textures && doc.json.textures[info.index];
+    if (!t) return null;
+    const x = t.extensions || {};
+    const src = t.source !== undefined ? t.source : (x.EXT_texture_webp || x.EXT_texture_avif || {}).source;
+    if (src === undefined) return null;
+    const url = imageDataURL(doc, src, extFiles);
+    if (!url) return null;
+    const sm = (doc.json.samplers && doc.json.samplers[t.sampler]) || {};
+    const tr = (info.extensions && info.extensions.KHR_texture_transform) || null;
+    return { url, wrap: [WRAP[sm.wrapS] || 0, WRAP[sm.wrapT] || 0], set: (tr && tr.texCoord !== undefined) ? tr.texCoord : (info.texCoord || 0), tr };
+  }
+  /* يرجّع مادة الـ primitive: لون + خامة + لمعان + شفافية + إضاءة ذاتية + صور */
   function materialOf(doc, matIdx, extFiles, cache) {
-    const def = { color: [0.8, 0.8, 0.8], metal: 0, rough: 0.7, tex: null };
-    if (matIdx === undefined || !doc.json.materials) return def;
-    if (cache.has(matIdx)) return cache.get(matIdx);
-    const mat = doc.json.materials[matIdx] || {};
+    const key = matIdx === undefined ? -1 : matIdx;
+    if (cache.has(key)) return cache.get(key);
+    const mat = (matIdx !== undefined && doc.json.materials && doc.json.materials[matIdx]) || {};
+    const ext = mat.extensions || {};
     const pbr = mat.pbrMetallicRoughness || {};
+    const sg = ext.KHR_materials_pbrSpecularGlossiness;
+    const f = (sg ? sg.diffuseFactor : pbr.baseColorFactor) || (matIdx === undefined ? [0.6, 0.6, 0.6, 1] : [1, 1, 1, 1]);
+    const base = textureOf(doc, sg ? sg.diffuseTexture : pbr.baseColorTexture, extFiles);
+    const es = (ext.KHR_materials_emissive_strength || {}).emissiveStrength || 1;
+    const em = textureOf(doc, mat.emissiveTexture, extFiles);
+    const nm = textureOf(doc, mat.normalTexture, extFiles);
+    const blend = mat.alphaMode === 'BLEND';
     const out = {
-      color: (pbr.baseColorFactor || [1, 1, 1, 1]).slice(0, 3),
-      metal: pbr.metallicFactor !== undefined ? pbr.metallicFactor : 0,
-      rough: pbr.roughnessFactor !== undefined ? pbr.roughnessFactor : 0.7,
-      tex: null
+      color: f.slice(0, 3).map(toSRGB),
+      // من غير خريطة بيئة المعدن الكامل بيطلع أسود — بنحدّه
+      metal: sg ? 0 : Math.min(0.35, pbr.metallicFactor !== undefined ? pbr.metallicFactor : 0),
+      rough: sg ? 1 - (sg.glossinessFactor !== undefined ? sg.glossinessFactor : 1) : (pbr.roughnessFactor !== undefined ? pbr.roughnessFactor : 0.7),
+      tex: base ? base.url : null, wrap: base ? base.wrap : [0, 0], base,
+      extra: {}
     };
-    const bct = pbr.baseColorTexture;
-    if (bct && doc.json.textures && doc.json.textures[bct.index]) {
-      const src = doc.json.textures[bct.index].source;
-      if (src !== undefined) out.tex = imageDataURL(doc, src, extFiles);
-    }
-    cache.set(matIdx, out);
+    const x = out.extra;
+    if (mat.doubleSided) x.ds = 1;
+    if (blend) { x.tr = 1; x.o = +(f[3] !== undefined ? f[3] : 1).toFixed(3); }
+    if (mat.alphaMode === 'MASK') x.at = mat.alphaCutoff !== undefined ? mat.alphaCutoff : 0.5;
+    const e = mat.emissiveFactor;
+    if (e && (e[0] || e[1] || e[2])) { x.e = e.map(v => +toSRGB(v).toFixed(3)); x.ei = es; if (em) x.em = em.url; }
+    if (nm) { x.nm = nm.url; x.ns = (mat.normalTexture.scale !== undefined) ? mat.normalTexture.scale : 1; }
+    if (ext.KHR_materials_unlit) x.ul = 1;
+    cache.set(key, out);
     return out;
+  }
+  /* إحداثيات الصورة: المجموعة الصح (TEXCOORD_n) + إزاحة/تكبير KHR_texture_transform */
+  function uvsOf(doc, a, base) {
+    const acc = a['TEXCOORD_' + ((base && base.set) || 0)];
+    const src = acc !== undefined ? acc : a.TEXCOORD_0;
+    if (src === undefined) return null;
+    const uv = readAccessor(doc, src), tr = base && base.tr;
+    if (tr) {
+      const o = tr.offset || [0, 0], sc = tr.scale || [1, 1], r = tr.rotation || 0, c = Math.cos(r), sn = Math.sin(r);
+      for (let i = 0; i < uv.length; i += 2) {
+        const u = uv[i] * sc[0], v = uv[i + 1] * sc[1];
+        uv[i] = c * u + sn * v + o[0]; uv[i + 1] = -sn * u + c * v + o[1];
+      }
+    }
+    return uv;
+  }
+  /* مثلثات عادية / strip / fan → قايمة مثلثات */
+  function trianglesOf(doc, prim, cnt) {
+    const raw = prim.indices !== undefined
+      ? Uint32Array.from(readAccessor(doc, prim.indices))
+      : Uint32Array.from({ length: cnt }, (_, i) => i);
+    const mode = prim.mode === undefined ? 4 : prim.mode;
+    if (mode === 4) return raw;
+    const out = [];
+    for (let i = 0; i + 2 < raw.length; i++) {
+      if (mode === 6) out.push(raw[0], raw[i + 1], raw[i + 2]);
+      else if (i % 2) out.push(raw[i + 1], raw[i], raw[i + 2]);
+      else out.push(raw[i], raw[i + 1], raw[i + 2]);
+    }
+    return Uint32Array.from(out);
+  }
+  const det3 = m => m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]);
+  /* النورمال بمصفوفة الـ cofactor (صح مع التكبير غير المتساوي والانعكاس) */
+  function normalDir(m, v) {
+    const c = [
+      m[5] * m[10] - m[6] * m[9], m[6] * m[8] - m[4] * m[10], m[4] * m[9] - m[5] * m[8],
+      m[2] * m[9] - m[1] * m[10], m[0] * m[10] - m[2] * m[8], m[1] * m[8] - m[0] * m[9],
+      m[1] * m[6] - m[2] * m[5], m[2] * m[4] - m[0] * m[6], m[0] * m[5] - m[1] * m[4]];
+    const s = det3(m) < 0 ? -1 : 1;
+    const x = (c[0] * v[0] + c[1] * v[1] + c[2] * v[2]) * s;
+    const y = (c[3] * v[0] + c[4] * v[1] + c[5] * v[2]) * s;
+    const z = (c[6] * v[0] + c[7] * v[1] + c[8] * v[2]) * s;
+    const l = Math.hypot(x, y, z) || 1;
+    return [x / l, y / l, z / l];
+  }
+  function checkSupported(json) {
+    const used = (json.extensionsRequired || []).filter(e => /draco_mesh_compression|meshopt_compression|texture_basisu/.test(e));
+    if (used.length) throw new Error('الملف مضغوط بطريقة مش مدعومة (' + used.join('، ') + ') — صدّره من Blender من غير ضغط Draco / Meshopt / KTX2');
   }
 
   function extractGLTFMeshes(doc, extFiles) {
     const j = doc.json, meshes = [], matCache = new Map();
+    /* مصفوفات كل العقد — لازمة لوضعية العضم */
+    const worlds = [];
+    const calc = (ni, parent) => {
+      const n = j.nodes[ni], l = n.matrix ? n.matrix : fromTRS(n.translation, n.rotation, n.scale);
+      worlds[ni] = parent ? mul(parent, l) : l;
+      for (const c of n.children || []) calc(c, worlds[ni]);
+    };
+    const childSet = new Set(j.nodes.flatMap(n => n.children || []));
+    j.nodes.forEach((_, i) => { if (!childSet.has(i)) calc(i, null); });
+    const instancesOf = node => {
+      const inst = node.extensions && node.extensions.EXT_mesh_gpu_instancing;
+      if (!inst) return [null];
+      const a = inst.attributes || {};
+      const T = a.TRANSLATION !== undefined ? readAccessor(doc, a.TRANSLATION) : null;
+      const R = a.ROTATION !== undefined ? readAccessor(doc, a.ROTATION) : null;
+      const S = a.SCALE !== undefined ? readAccessor(doc, a.SCALE) : null;
+      const count = j.accessors[Object.values(a)[0]].count;
+      return Array.from({ length: count }, (_, i) => fromTRS(
+        T ? T.subarray(i * 3, i * 3 + 3) : undefined, R ? R.subarray(i * 4, i * 4 + 4) : undefined, S ? S.subarray(i * 3, i * 3 + 3) : undefined));
+    };
     const walk = (ni, parent) => {
       const node = j.nodes[ni];
       const local = node.matrix ? node.matrix : fromTRS(node.translation, node.rotation, node.scale);
       const world = parent ? mul(parent, local) : local;
       if (node.mesh !== undefined) {
-        for (const prim of j.meshes[node.mesh].primitives) {
-          if (prim.mode !== undefined && prim.mode !== 4) continue;
+        for (const inst of instancesOf(node)) for (const prim of j.meshes[node.mesh].primitives) try {
+          if (prim.mode !== undefined && (prim.mode < 4 || prim.mode > 6)) continue;
+          if (prim.extensions && prim.extensions.KHR_draco_mesh_compression && j.accessors[prim.attributes.POSITION].bufferView === undefined)
+            throw new Error('الملف مضغوط Draco — صدّره من غير ضغط');
           const a = prim.attributes;
           if (a.POSITION === undefined) continue;
           const pos = readAccessor(doc, a.POSITION);
           const nor = a.NORMAL !== undefined ? readAccessor(doc, a.NORMAL) : null;
-          const uv = a.TEXCOORD_0 !== undefined ? readAccessor(doc, a.TEXCOORD_0) : null;
+          const mi = materialOf(doc, prim.material, extFiles, matCache);
+          const uv = uvsOf(doc, a, mi.base);
+          const col = a.COLOR_0 !== undefined ? readAccessor(doc, a.COLOR_0) : null;
           const cnt = pos.length / 3;
           const P = new Float32Array(cnt * 3), N = nor ? new Float32Array(cnt * 3) : null;
-          for (let i = 0; i < cnt; i++) {
-            P.set(applyM(world, [pos[i*3], pos[i*3+1], pos[i*3+2]]), i * 3);
-            if (N) N.set(applyDir(world, [nor[i*3], nor[i*3+1], nor[i*3+2]]), i * 3);
+          let C = null;
+          if (col) {
+            const step = col.length / cnt;
+            C = new Float32Array(cnt * 3);
+            for (let i = 0; i < cnt; i++) C.set(col.subarray(i * step, i * step + 3), i * 3);
           }
-          const I = prim.indices !== undefined
-            ? Uint32Array.from(readAccessor(doc, prim.indices))
-            : Uint32Array.from({ length: cnt }, (_, i) => i);
-          const mi = materialOf(doc, prim.material, extFiles, matCache);
-          meshes.push({ P, N, U: uv, I, color: mi.color, metal: mi.metal, rough: mi.rough, tex: mi.tex });
-        }
+          const skin = node.skin !== undefined && a.JOINTS_0 !== undefined && a.WEIGHTS_0 !== undefined ? j.skins[node.skin] : null;
+          let jm = null, JA = null, WA = null;
+          if (skin) {
+            const ibm = skin.inverseBindMatrices !== undefined ? readAccessor(doc, skin.inverseBindMatrices) : null;
+            jm = skin.joints.map((n, k) => ibm ? mul(worlds[n], ibm.subarray(k * 16, k * 16 + 16)) : worlds[n]);
+            JA = readAccessor(doc, a.JOINTS_0); WA = readAccessor(doc, a.WEIGHTS_0);
+          }
+          const base = inst ? mul(world, inst) : world;
+          const matAt = i => {
+            if (!skin) return base;
+            const m = new Array(16).fill(0);
+            let sum = 0;
+            for (let k = 0; k < 4; k++) {
+              const w = WA[i * 4 + k]; if (!w) continue;
+              const src = jm[JA[i * 4 + k]]; sum += w;
+              for (let e = 0; e < 16; e++) m[e] += src[e] * w;
+            }
+            return sum ? m.map(v => v / sum) : base;
+          };
+          for (let i = 0; i < cnt; i++) {
+            const M = matAt(i);
+            P.set(applyM(M, [pos[i*3], pos[i*3+1], pos[i*3+2]]), i * 3);
+            if (N) N.set(normalDir(M, [nor[i*3], nor[i*3+1], nor[i*3+2]]), i * 3);
+          }
+          const I = trianglesOf(doc, prim, cnt);
+          if (!skin && det3(base) < 0) for (let t = 0; t + 2 < I.length; t += 3) { const k = I[t + 1]; I[t + 1] = I[t + 2]; I[t + 2] = k; }
+          meshes.push({ P, N, U: uv, C, I, color: mi.color, metal: mi.metal, rough: mi.rough, tex: mi.tex, wrap: mi.wrap, extra: mi.extra });
+        } catch (e) { console.warn('[glb] جزء اتخطّى', e); }
       }
       for (const c of node.children || []) walk(c, world);
     };
@@ -483,22 +621,24 @@
   /* ---------- ميزانية المحرك ----------
    مفيش حد لحجم الملف الأصلي اللي بترفعه. بس الكائن البرمجي لازم يفضل خفيف عشان المحرك يستوعبه،
    فالمحوّل بيبسّط الموديل تلقائياً لحد الميزانية دي (بتقلل المثلثات وتصغّر النقط والتكستشر). */
-  const TARGET_TRIS = Infinity; // مفيش تبسيط: عدد المثلثات بيفضل زي الأصل بالظبط
+  const STATIC_MAX_TRIS = 1000000, STATIC_TEX = 2048; // سقف أمان للكائن الثابت
   const TEX_MAX = 4096;         // الصورة لو أبعادها ≤ 4096 بتتنقل زي ما هي (من غير إعادة ترميز)
   const TEX_SIDE = TEX_MAX;
 
   /* ---------- تجميع الأجزاء بنفس الخامة (عدد أجزاء أقل = كود أخف) ---------- */
   function mergeByMaterial(meshes) {
     const texIds = new Map();
+    const idOf = v => { if (typeof v !== 'string') return v; if (!texIds.has(v)) texIds.set(v, texIds.size); return texIds.get(v); };
     const groups = new Map();
     for (const m of meshes) {
       let tid = -1;
       if (m.tex) { if (!texIds.has(m.tex)) texIds.set(m.tex, texIds.size); tid = texIds.get(m.tex); }
       const key = m.color.map(v => (+v).toFixed(3)).join(',') + '|' + tid + '|' +
-                  (+(m.metal || 0)).toFixed(3) + '|' + (+(m.rough ?? 0.7)).toFixed(3);
+                  (+(m.metal || 0)).toFixed(3) + '|' + (+(m.rough ?? 0.7)).toFixed(3) + '|' +
+                  (m.wrap || '') + '|' + JSON.stringify(m.extra || {}, (k, v) => (k === 'em' || k === 'nm') ? idOf(v) : v) + '|' + (m.C ? 1 : 0);
       let g = groups.get(key);
       if (!g) {
-        g = { color: m.color.slice(), tex: m.tex || null, metal: m.metal || 0, rough: m.rough ?? 0.7, parts: [] };
+        g = { color: m.color.slice(), tex: m.tex || null, metal: m.metal || 0, rough: m.rough ?? 0.7, wrap: m.wrap, extra: m.extra, parts: [] };
         groups.set(key, g);
       }
       g.parts.push(m);
@@ -510,16 +650,18 @@
       const P = new Float32Array(nv * 3), U = new Float32Array(nv * 2), I = new Uint32Array(ni);
       const hasN = g.parts.every(m => m.N && m.N.length);
       const N = hasN ? new Float32Array(nv * 3) : null;
+      const C = g.parts[0].C ? new Float32Array(nv * 3) : null;
       let vo = 0, io = 0;
       for (const m of g.parts) {
         const cnt = m.P.length / 3;
         P.set(m.P, vo * 3);
         if (m.U && m.U.length >= cnt * 2) U.set(m.U.subarray(0, cnt * 2), vo * 2);
         if (N) N.set(m.N.subarray(0, cnt * 3), vo * 3);
+        if (C) C.set(m.C, vo * 3);
         for (let j = 0; j < m.I.length; j++) I[io + j] = m.I[j] + vo;
         vo += cnt; io += m.I.length;
       }
-      out.push({ P, N, U, I, color: g.color, tex: g.tex, metal: g.metal, rough: g.rough });
+      out.push({ P, N, U, C, I, color: g.color, tex: g.tex, metal: g.metal, rough: g.rough, wrap: g.wrap, extra: g.extra });
     }
     return out;
   }
@@ -529,7 +671,7 @@
    بنلاقي حجم الخلية اللي بيدّي عدد المثلثات قريب من الميزانية. */
   function triCountOf(meshes) { return meshes.reduce((s, m) => s + m.I.length / 3, 0); }
 
-  function clusterMesh(m, cell, bmin) {
+  function clusterMesh(m, cell, bmin, keep) {
     const P = m.P, n = P.length / 3;
     const keyOf = new Map();
     const remap = new Int32Array(n);
@@ -539,7 +681,14 @@
       const ix = Math.floor((P[v * 3] - bmin[0]) / cell);
       const iy = Math.floor((P[v * 3 + 1] - bmin[1]) / cell);
       const iz = Math.floor((P[v * 3 + 2] - bmin[2]) / cell);
-      const key = ix + ',' + iy + ',' + iz;
+      let key = ix + ',' + iy + ',' + iz;
+      /* تبسيط ذكي: ما ندمجش وشّين في اتجاهين مختلفين (حواف وأسطح رفيعة) ولا أجزاء بعيدة في الخامة */
+      if (keep && hasN) {
+        const x = m.N[v * 3], y = m.N[v * 3 + 1], z = m.N[v * 3 + 2];
+        const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
+        key += ax >= ay && ax >= az ? (x > 0 ? 'a' : 'b') : ay >= az ? (y > 0 ? 'c' : 'd') : (z > 0 ? 'e' : 'f');
+      }
+      if (keep && hasU && m.tex) key += ':' + Math.floor(m.U[v * 2] * 8) + ':' + Math.floor(m.U[v * 2 + 1] * 8);
       let id = keyOf.get(key);
       if (id === undefined) {
         id = cnt.length; keyOf.set(key, id);
@@ -572,7 +721,7 @@
     return { P: outP, N: outN, U: outU, I: Uint32Array.from(tris), color: m.color, tex: m.tex, metal: m.metal, rough: m.rough };
   }
 
-  function simplifyToBudget(meshes, target) {
+  function simplifyToBudget(meshes, target, keep = true) {
     if (triCountOf(meshes) <= target) return meshes;
     const bmin = [Infinity, Infinity, Infinity], bmax = [-Infinity, -Infinity, -Infinity];
     for (const m of meshes) for (let i = 0; i < m.P.length; i += 3)
@@ -582,11 +731,11 @@
     // بحث ثنائي (هندسي) عن أصغر تبسيط ما يتعداش الميزانية
     for (let it = 0; it < 20; it++) {
       const mid = Math.sqrt(lo * hi);
-      const res = meshes.map(m => clusterMesh(m, mid, bmin)).filter(m => m.I.length >= 3);
+      const res = meshes.map(m => clusterMesh(m, mid, bmin, keep)).filter(m => m.I.length >= 3);
       const t = triCountOf(res);
       if (t > target) lo = mid; else { hi = mid; best = res; }
     }
-    return best || meshes.map(m => clusterMesh(m, hi, bmin)).filter(m => m.I.length >= 3);
+    return best || (keep ? simplifyToBudget(meshes, target, false) : meshes.map(m => clusterMesh(m, hi, bmin)).filter(m => m.I.length >= 3));
   }
 
   /* ---------- تصغير التكستشر (بيقلل حجم الكود جداً) ---------- */
@@ -612,6 +761,165 @@
     });
   }
 
+  /* تصغير الصورة لمقاس محدد + متوسط لونها */
+  function fitTexture(src, side) {
+    return new Promise(resolve => {
+      if (typeof Image === 'undefined' || typeof document === 'undefined') return resolve(null);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const s = Math.min(1, (side || 16) / Math.max(img.width, img.height, 1));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * s)); c.height = Math.max(1, Math.round(img.height * s));
+          const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
+          const d = g.getImageData(0, 0, c.width, c.height).data, avg = [0, 0, 0];
+          let n = 0;
+          for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 8) { avg[0] += d[i]; avg[1] += d[i + 1]; avg[2] += d[i + 2]; n++; }
+          resolve({ url: side ? c.toDataURL('image/webp', 0.9) : null, avg: avg.map(v => v / (n || 1) / 255) });
+        } catch (e) { resolve(null); }
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+
+  /* ---------- التبسيط الذكي (meshoptimizer: Quadric Error Metrics) ----------
+     بيشيل المثلثات اللي مش فارقة في الشكل، وبيحافظ على الحواف والنورمال والـ UV وألوان النقط. */
+  async function simplifier() {
+    const S = global.MeshoptSimplifier;
+    if (!S || !S.supported) return null;
+    await S.ready; S.useExperimentalFeatures = true;
+    return S;
+  }
+  /* دمج النقط المتطابقة — من غيره المبسّط بيشوف كل مثلث لوحده والموديل يتقطّع */
+  function indexMesh(m) {
+    const n = m.P.length / 3, map = new Map(), remap = new Uint32Array(n), from = [];
+    const r = v => Math.round(v * 1e5);
+    for (let v = 0; v < n; v++) {
+      let key = r(m.P[v*3]) + ',' + r(m.P[v*3+1]) + ',' + r(m.P[v*3+2]);
+      if (m.N) key += '|' + Math.round(m.N[v*3]*500) + ',' + Math.round(m.N[v*3+1]*500) + ',' + Math.round(m.N[v*3+2]*500);
+      if (m.U && m.tex) key += '|' + r(m.U[v*2]) + ',' + r(m.U[v*2+1]);
+      if (m.C) key += '|' + r(m.C[v*3]) + ',' + r(m.C[v*3+1]) + ',' + r(m.C[v*3+2]);
+      let id = map.get(key);
+      if (id === undefined) { id = from.length; map.set(key, id); from.push(v); }
+      remap[v] = id;
+    }
+    const pick = (A, k) => {
+      if (!A || A.length < n * k) return null;
+      const o = new Float32Array(from.length * k);
+      for (let i = 0; i < from.length; i++) for (let j = 0; j < k; j++) o[i*k+j] = A[from[i]*k+j];
+      return o;
+    };
+    return Object.assign({}, m, { P: pick(m.P, 3), N: pick(m.N, 3), U: pick(m.U, 2), C: pick(m.C, 3), I: Uint32Array.from(m.I, i => remap[i]) });
+  }
+  function subset(m, I) { // يسيب النقط المستخدمة بس
+    const map = new Int32Array(m.P.length / 3).fill(-1), from = [];
+    const J = new Uint32Array(I.length);
+    for (let i = 0; i < I.length; i++) { const v = I[i]; if (map[v] < 0) { map[v] = from.length; from.push(v); } J[i] = map[v]; }
+    const pick = (A, k) => {
+      if (!A) return null;
+      const o = new Float32Array(from.length * k);
+      for (let i = 0; i < from.length; i++) for (let j = 0; j < k; j++) o[i*k+j] = A[from[i]*k+j];
+      return o;
+    };
+    return Object.assign({}, m, { P: pick(m.P, 3), N: pick(m.N, 3), U: pick(m.U, 2), C: pick(m.C, 3), I: J });
+  }
+  async function smartSimplify(meshes, target, progress) {
+    const total = triCountOf(meshes);
+    if (total <= target) return meshes.map(m => Object.assign({}, m, { P: m.P.slice() }));
+    const S = await simplifier();
+    if (!S) return simplifyToBudget(meshes, target).map(m => Object.assign({ wrap: [0, 0], extra: {} }, m));
+    const out = [];
+    for (let k = 0; k < meshes.length; k++) {
+      const m = indexMesh(meshes[k]), tris = m.I.length / 3;
+      const want = Math.min(tris, Math.max(64, Math.floor(tris * target / total))) * 3;
+      const nv = m.P.length / 3, A = new Float32Array(nv * 8);
+      for (let v = 0; v < nv; v++) for (let j = 0; j < 3; j++) {
+        if (m.N) A[v*8+j] = m.N[v*3+j];
+        if (m.C) A[v*8+3+j] = m.C[v*3+j];
+        if (j < 2 && m.U && m.tex) A[v*8+6+j] = m.U[v*2+j];
+      }
+      let I = S.simplifyWithAttributes(m.I, m.P, 3, A, 8, [0.5,0.5,0.5,0.5,0.5,0.5,1,1], null, want, 0.02)[0];
+      // موديل مقطّع جداً: نسمح بخطأ أكبر ونشيل الفتافيت
+      if (I.length > want * 1.3) I = S.simplify(m.I, m.P, 3, want, 0.08, ['Prune'])[0];
+      if (I.length >= 3) out.push(subset(m, I));
+      if (progress) await progress(k / meshes.length);
+    }
+    return out;
+  }
+
+  /* صورة أكبر من side بتتصغّر (بنحافظ على الشفافية) */
+  function limitTexture(src, side) {
+    return new Promise(resolve => {
+      if (src && typeof document === 'undefined' && typeof OffscreenCanvas !== 'undefined') {
+        fetch(src).then(r => r.blob()).then(createImageBitmap).then(img => {
+          const s = Math.min(1, side / Math.max(img.width, img.height, 1));
+          if (s >= 1) return resolve(src);
+          const cv = new OffscreenCanvas(Math.round(img.width * s) || 1, Math.round(img.height * s) || 1);
+          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+          return cv.convertToBlob({ type: 'image/webp', quality: 0.9 }).then(b => resolve(new FileReaderSync().readAsDataURL(b)));
+        }).catch(() => resolve(src));
+        return;
+      }
+      if (!src || typeof Image === 'undefined' || typeof document === 'undefined') return resolve(src);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const s = side / Math.max(img.width, img.height, 1);
+          if (s >= 1 && src.length < side * side) return resolve(src);
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * Math.min(1, s))); c.height = Math.max(1, Math.round(img.height * Math.min(1, s)));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          const url = c.toDataURL('image/webp', 0.9);
+          c.width = c.height = 1; // تحرير الذاكرة فوراً
+          resolve(url.length < src.length ? url : src);
+        } catch (e) { resolve(src); }
+      };
+      img.onerror = () => resolve(src);
+      img.src = src;
+    });
+  }
+
+  /* الكائن القابل للتعديل: أعلى جودة تدخل في 6000 سطر وحجم المحرر يستحمله */
+  const EDIT_CHARS = 3200000;
+  async function buildWithin(name, merged, maxLines, step) {
+    let target = 250000, side = 2048, noMaps = false, noNormal = false;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      await step(35 + attempt * 5, attempt ? 'بنظبط الجودة على حجم المحرك…' : 'تبسيط ذكي مع الحفاظ على الشكل…');
+      const parts = await smartSimplify(merged, target);
+      const texList = [], seen = new Map();
+      let texChars = 0;
+      for (const m of parts) {
+        m.texIndex = -1;
+        const x = m.extra = Object.assign({}, m.extra);
+        // خريطة النورمال بتدي تفاصيل الأصلي — بتتشال بس لو المساحة ماكفتش
+        if (x.nm) { if (noNormal) delete x.nm; else { x.nm = await limitTexture(x.nm, side >> 1); texChars += x.nm.length; } }
+        if (x.em) { if (noMaps) delete x.em; else { x.em = await limitTexture(x.em, side >> 1); texChars += x.em.length; } }
+        if (!m.tex) continue;
+        if (!seen.has(m.tex)) {
+          const f = await fitTexture(m.tex, side);
+          if (f && f.url) { texList.push(f.url); texChars += f.url.length; }
+          seen.set(m.tex, { i: f && f.url ? texList.length - 1 : -1, avg: f && f.avg });
+        }
+        const t = seen.get(m.tex);
+        m.texIndex = t.i;
+        if (t.i < 0 && t.avg) m.color = m.color.map((v, k) => v * t.avg[k]);
+      }
+      const size = centerMeshes(parts);
+      const code = buildSobjCode(name, parts, texList, 2000);
+      const lines = code.split('\n').length;
+      if (lines <= maxLines && code.length <= EDIT_CHARS) return { parts, size, code, lines };
+      // الصور هي التقيلة؟ صغّرها الأول. غير كده قلّل المثلثات بنفس نسبة الزيادة
+      if (texChars > EDIT_CHARS * 0.4 && side > 512) side = Math.floor(side * 0.7);
+      else if (!noNormal && texChars > EDIT_CHARS * 0.35) noNormal = true;
+      else {
+        target = Math.floor(Math.min(target, triCountOf(parts)) * Math.max(0.35, Math.min(0.85, (EDIT_CHARS - texChars) / Math.max(1, code.length - texChars))));
+        if (attempt > 5) { side = Math.max(128, Math.floor(side * 0.6)); noMaps = noNormal = true; }
+      }
+    }
+    throw new Error('الموديل معقد جداً — قلّل عدد أجزائه أو خاماته وارفعه تاني');
+  }
+
   /* ---------- توسيط الموديل ----------
    X و Z حوالين نقطة الكائن، و Y أسفل الموديل عند 0 (يقف على الأرض). */
   function centerMeshes(meshes) {
@@ -634,11 +942,12 @@
     return btoa(s);
   }
   // سلسلة JS مقسّمة على سطور (كل سطر ≤ 8000 حرف) عشان المحرر يفضل مقروء
-  function jsStr(s) {
+  function jsStr(s, chunk) {
     if (!s) return '""';
+    if (!chunk) return JSON.stringify(s); // سلسلة واحدة: أخف بكتير على المحرك من ملايين القطع
     const out = [];
-    for (let i = 0; i < s.length; i += 8000) out.push(JSON.stringify(s.slice(i, i + 8000)));
-    return out.join(' +\n      ');
+    for (let i = 0; i < s.length; i += chunk) out.push(JSON.stringify(s.slice(i, i + chunk)));
+    return out.length > 1 ? '[\n' + out.join(',\n') + '\n].join("")' : out[0];
   }
   /* ترميز النورمال: octahedral — كل نورمال بـ 2 × Int16 (4 بايت) بدقة أعلى بكتير من Int8 اللي كان بـ 3 بايت */
   const OCT_S = 32767;
@@ -668,29 +977,64 @@
   /* دمج النقط المكررة بالظبط (نفس الموقع المتكمّم + نفس النورمال + نفس الـ UV).
      ده ضغط من غير أي فقد في الشكل: المثلثات زي ما هي، بس النقط المكررة بتتشال.
      (الـ FBX غالباً بيكرر النقط لكل مثلث، فالفايدة هنا بتبقى كبيرة). */
-  function weldVerts(pq, uq, nq, I) {
+  function weldVerts(pq, uq, nq, I, cq) {
     const n = pq.length / 3, map = new Map(), remap = new Int32Array(n);
-    const P = [], U = uq ? [] : null, N = nq ? [] : null;
+    const P = [], U = uq ? [] : null, N = nq ? [] : null, C = cq ? [] : null;
     let nv = 0;
     for (let v = 0; v < n; v++) {
       let key = pq[v * 3] + ',' + pq[v * 3 + 1] + ',' + pq[v * 3 + 2];
       if (uq) key += '|' + uq[v * 2] + ',' + uq[v * 2 + 1];
       if (nq) key += '|' + nq[v * 2] + ',' + nq[v * 2 + 1];
+      if (cq) key += '|' + cq[v * 3] + ',' + cq[v * 3 + 1] + ',' + cq[v * 3 + 2];
       let id = map.get(key);
       if (id === undefined) {
         id = nv++; map.set(key, id);
         P.push(pq[v * 3], pq[v * 3 + 1], pq[v * 3 + 2]);
         if (uq) U.push(uq[v * 2], uq[v * 2 + 1]);
         if (nq) N.push(nq[v * 2], nq[v * 2 + 1]);
+        if (cq) C.push(cq[v * 3], cq[v * 3 + 1], cq[v * 3 + 2]);
       }
       remap[v] = id;
     }
     const outI = new Uint32Array(I.length);
     for (let i = 0; i < I.length; i++) outI[i] = remap[I[i]];
     return {
+      cq: cq ? Uint16Array.from(C) : null,
       pq: Uint16Array.from(P), uq: uq ? Uint16Array.from(U) : null,
       nq: nq ? Int16Array.from(N) : null, I: outI, nv
     };
+  }
+
+  /* ---------- ضغط بدون فقد: ترتيب النقط حسب الاستخدام + فرق عن اللي قبلها + varint ---------- */
+  function orderByUse(W) {
+    const map = new Int32Array(W.nv).fill(-1), from = [], I = new Uint32Array(W.I.length);
+    for (let i = 0; i < W.I.length; i++) {
+      const v = W.I[i];
+      if (map[v] < 0) { map[v] = from.length; from.push(v); }
+      I[i] = map[v];
+    }
+    const pick = (a, s) => {
+      if (!a) return null;
+      const o = new a.constructor(from.length * s);
+      from.forEach((v, k) => { for (let j = 0; j < s; j++) o[k * s + j] = a[v * s + j]; });
+      return o;
+    };
+    return { pq: pick(W.pq, 3), uq: pick(W.uq, 2), nq: pick(W.nq, 2), cq: pick(W.cq, 3), I, nv: from.length };
+  }
+  function putVar(out, v) { while (v > 127) { out.push((v & 127) | 128); v >>>= 7; } out.push(v); }
+  function packDelta(a, s) {
+    const out = [], prev = new Array(s).fill(0);
+    for (let i = 0; i < a.length; i++) {
+      const j = i % s, d = ((a[i] - prev[j]) << 16) >> 16;
+      prev[j] = a[i];
+      putVar(out, d < 0 ? -d * 2 - 1 : d * 2);
+    }
+    return b64Of(Uint8Array.from(out));
+  }
+  function packIndex(I) {
+    const out = []; let next = 0;
+    for (let i = 0; i < I.length; i++) { putVar(out, next - I[i]); if (I[i] === next) next++; }
+    return b64Of(Uint8Array.from(out));
   }
 
   function quantize(meshes) {
@@ -704,7 +1048,7 @@
       const pq0 = new Uint16Array(n * 3);
       for (let v = 0; v < n; v++) for (let k = 0; k < 3; k++) {
         const span = (B[k + 3] - B[k]) || 1;
-        pq0[v * 3 + k] = Math.round(Math.min(1, Math.max(0, (m.P[v * 3 + k] - B[k]) / span)) * 65535);
+        pq0[v * 3 + k] = Math.round(Math.min(1, Math.max(0, (m.P[v * 3 + k] - B[k]) / span)) * 16383);
       }
       // الـ UV: Uint16 داخل صندوقه
       let uq0 = null, ub = [0, 0, 0, 0];
@@ -717,8 +1061,8 @@
         ub = [u0, v0, u1, v1];
         uq0 = new Uint16Array(n * 2);
         for (let v = 0; v < n; v++) {
-          uq0[v * 2] = Math.round(((m.U[v * 2] - u0) / ((u1 - u0) || 1)) * 65535);
-          uq0[v * 2 + 1] = Math.round(((m.U[v * 2 + 1] - v0) / ((v1 - v0) || 1)) * 65535);
+          uq0[v * 2] = Math.round(((m.U[v * 2] - u0) / ((u1 - u0) || 1)) * 16383);
+          uq0[v * 2 + 1] = Math.round(((m.U[v * 2 + 1] - v0) / ((v1 - v0) || 1)) * 16383);
         }
       }
       // النورمال: octahedral على Int16
@@ -727,17 +1071,18 @@
         nq0 = new Int16Array(n * 2);
         for (let v = 0; v < n; v++) {
           const o = octEncode(m.N[v * 3], m.N[v * 3 + 1], m.N[v * 3 + 2]);
-          nq0[v * 2] = Math.round(Math.max(-1, Math.min(1, o[0])) * OCT_S);
-          nq0[v * 2 + 1] = Math.round(Math.max(-1, Math.min(1, o[1])) * OCT_S);
+          nq0[v * 2] = Math.round(Math.max(-1, Math.min(1, o[0])) * 511);
+          nq0[v * 2 + 1] = Math.round(Math.max(-1, Math.min(1, o[1])) * 511);
         }
       }
       // دمج النقط المكررة بالظبط
-      const W = weldVerts(pq0, uq0, nq0, m.I);
-      const wide = W.nv > 65535;
-      const iq = wide ? new Uint32Array(W.I) : Uint16Array.from(W.I);
+      // ألوان النقط (لو الموديل ملوّن بيها)
+      const cq0 = m.C ? Uint16Array.from(m.C, v => Math.round(Math.min(1, Math.max(0, v)) * 255)) : null;
+      const W = orderByUse(weldVerts(pq0, uq0, nq0, m.I, cq0));
       return {
-        p: b64Of(W.pq), u: W.uq ? b64Of(W.uq) : '', n: W.nq ? b64Of(W.nq) : '', i: b64Of(iq),
-        w: wide ? 4 : 2, ub,
+        p: packDelta(W.pq, 3), u: W.uq ? packDelta(W.uq, 2) : '', n: W.nq ? packDelta(W.nq, 2) : '', i: packIndex(W.I),
+        ic: W.I.length, ub,
+        vc: W.cq ? packDelta(W.cq, 3) : '', wr: m.wrap, x: m.extra,
         c: m.color.map(v => +(+v).toFixed(3)),
         r: +(+(m.rough ?? 0.7)).toFixed(3), m: +(+(m.metal ?? 0)).toFixed(3), t: -1, nv: W.nv
       };
@@ -746,16 +1091,19 @@
   }
 
   /* ---------- كود الكائن البرمجي (مستقل بالكامل) ---------- */
-  function buildSobjCode(name, meshes, texList) {
+  function buildSobjCode(name, meshes, texList, chunk) {
     const q = quantize(meshes);
     meshes.forEach((m, i) => { q.parts[i].t = m.texIndex ?? -1; });
     const safeName = String(name).replace(/[\r\n*\/\\]/g, ' ');
-    const texLines = texList.length ? texList.map(jsStr).join(',\n    ') : '';
+    const texLines = texList.length ? texList.map(t => jsStr(t, chunk)).join(',\n    ') : '';
     const partLines = q.parts.map(p =>
-      '    { p: ' + jsStr(p.p) + ',\n' +
-      '      u: ' + jsStr(p.u) + ', n: ' + jsStr(p.n) + ', i: ' + jsStr(p.i) + ', w: ' + p.w + ',\n' +
+      '    { p: ' + jsStr(p.p, chunk) + ',\n' +
+      '      u: ' + jsStr(p.u, chunk) + ', n: ' + jsStr(p.n, chunk) + ', i: ' + jsStr(p.i, chunk) + ', ic: ' + p.ic + ', nv: ' + p.nv + ',\n' +
       '      ub: ' + JSON.stringify(p.ub) + ', c: ' + JSON.stringify(p.c) +
-      ', r: ' + p.r + ', m: ' + p.m + ', t: ' + p.t + ' }').join(',\n');
+      ', r: ' + p.r + ', m: ' + p.m + ', t: ' + p.t +
+      (p.vc ? ', vc: ' + jsStr(p.vc, chunk) : '') +
+      (p.wr && (p.wr[0] || p.wr[1]) ? ', wr: ' + JSON.stringify(p.wr) : '') +
+      (p.x && Object.keys(p.x).length ? ', x: ' + JSON.stringify(p.x) : '') + ' }').join(',\n');
     return [
       '// موديل محوّل من: ' + safeName,
       '// Hawa Engine — كائن برمجي مستقل (كل الداتا جوه الملف، مش مرتبط بأي ملف خارجي)',
@@ -772,16 +1120,32 @@
       '  ];',
       '',
       '  function bytesOf(s) {',
-      '    if (!s) return null;',
       '    var bin = atob(s), u = new Uint8Array(bin.length);',
       '    for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);',
-      '    return u.buffer;',
+      '    return u;',
       '  }',
-      '  function loadTexture(src) {',
+      '  /* فك الضغط: varint ثم فرق عن النقطة اللي قبلها */',
+      '  function reader(s) {',
+      '    var u = bytesOf(s), at = 0;',
+      '    return function () { var v = 0, sh = 0, b; do { b = u[at++]; v |= (b & 127) << sh; sh += 7; } while (b & 128); return v; };',
+      '  }',
+      '  function unpack(s, n, size) {',
+      '    var next = reader(s), out = new Uint16Array(n * size), prev = [0, 0, 0];',
+      '    for (var i = 0; i < out.length; i++) { var z = next(), j = i % size; prev[j] = (prev[j] + ((z >>> 1) ^ -(z & 1))) & 65535; out[i] = prev[j]; }',
+      '    return out;',
+      '  }',
+      '  function unpackIndex(s, count, n) {',
+      '    var next = reader(s), out = n > 65535 ? new Uint32Array(count) : new Uint16Array(count), top = 0;',
+      '    for (var i = 0; i < count; i++) { var c = next(); out[i] = top - c; if (!c) top++; }',
+      '    return out;',
+      '  }',
+      '  function loadTexture(src, wr, data) {',
       '    try {',
       '      var t = new THREE.TextureLoader().load(src);',
       '      t.flipY = false;',
-      '      if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;',
+      '      var W = [THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, THREE.MirroredRepeatWrapping];',
+      '      t.wrapS = W[(wr && wr[0]) || 0]; t.wrapT = W[(wr && wr[1]) || 0];',
+      '      if (!data && THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;',
       '      return t;',
       '    } catch (e) { return null; }',
       '  }',
@@ -795,39 +1159,54 @@
       '    var len = Math.sqrt(x * x + y * y + z * z) || 1;',
       '    return [x / len, y / len, z / len];',
       '  }',
-      '  var textures = TEXTURES.map(loadTexture);',
+      '  var textures = {};',
+      '  function tex(i, wr) { var k = i + ":" + (wr || ""); return textures[k] || (textures[k] = loadTexture(TEXTURES[i], wr)); }',
       '  var col = new THREE.Color();',
       '',
       '  for (var k = 0; k < PARTS.length; k++) {',
       '    var q = PARTS[k];',
-      '    var pq = new Uint16Array(bytesOf(q.p));',
-      '    var n = pq.length / 3, pos = new Float32Array(n * 3);',
+      '    var n = q.nv, pq = unpack(q.p, n, 3), pos = new Float32Array(n * 3);',
       '    for (var v = 0; v < n; v++) for (var a = 0; a < 3; a++)',
-      '      pos[v * 3 + a] = BOX[a] + pq[v * 3 + a] / 65535 * (BOX[a + 3] - BOX[a]);',
+      '      pos[v * 3 + a] = BOX[a] + pq[v * 3 + a] / 16383 * (BOX[a + 3] - BOX[a]);',
       '    var g = new THREE.BufferGeometry();',
       '    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));',
       '    if (q.n) {',
-      '      var nq = new Int16Array(bytesOf(q.n)), nr = new Float32Array(n * 3);',
+      '      var nq = new Int16Array(unpack(q.n, n, 2).buffer), nr = new Float32Array(n * 3);',
       '      for (var j = 0; j < n; j++) {',
-      '        var d = octDec(nq[j * 2] / 32767, nq[j * 2 + 1] / 32767);',
+      '        var d = octDec(nq[j * 2] / 511, nq[j * 2 + 1] / 511);',
       '        nr[j * 3] = d[0]; nr[j * 3 + 1] = d[1]; nr[j * 3 + 2] = d[2];',
       '      }',
       '      g.setAttribute("normal", new THREE.BufferAttribute(nr, 3));',
       '    }',
       '    if (q.u) {',
-      '      var uq = new Uint16Array(bytesOf(q.u)), uv = new Float32Array(n * 2);',
+      '      var uq = unpack(q.u, n, 2), uv = new Float32Array(n * 2);',
       '      for (var w = 0; w < n; w++) {',
-      '        uv[w * 2] = q.ub[0] + uq[w * 2] / 65535 * (q.ub[2] - q.ub[0]);',
-      '        uv[w * 2 + 1] = q.ub[1] + uq[w * 2 + 1] / 65535 * (q.ub[3] - q.ub[1]);',
+      '        uv[w * 2] = q.ub[0] + uq[w * 2] / 16383 * (q.ub[2] - q.ub[0]);',
+      '        uv[w * 2 + 1] = q.ub[1] + uq[w * 2 + 1] / 16383 * (q.ub[3] - q.ub[1]);',
       '      }',
       '      g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));',
       '    }',
-      '    g.setIndex(new THREE.BufferAttribute(q.w === 4 ? new Uint32Array(bytesOf(q.i)) : new Uint16Array(bytesOf(q.i)), 1));',
+      '    g.setIndex(new THREE.BufferAttribute(unpackIndex(q.i, q.ic, n), 1));',
       '    if (!q.n) g.computeVertexNormals();',
       '    col.setRGB(q.c[0], q.c[1], q.c[2], THREE.SRGBColorSpace || undefined);',
       '    var mp = { color: col.clone(), roughness: q.r, metalness: q.m };',
-      '    if (q.t >= 0 && textures[q.t]) mp.map = textures[q.t];',
-      '    var mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial(mp));',
+      '    if (q.t >= 0 && TEXTURES[q.t]) mp.map = tex(q.t, q.wr);',
+      '    if (q.vc) {',
+      '      g.setAttribute("color", new THREE.BufferAttribute(new Uint8Array(unpack(q.vc, n, 3)), 3, true));',
+      '      mp.vertexColors = true;',
+      '    }',
+      '    var x = q.x || {};',
+      '    if (x.ds) mp.side = THREE.DoubleSide;',
+      '    if (x.tr) { mp.transparent = true; mp.opacity = x.o; if (x.o < 1) mp.depthWrite = false; }',
+      '    if (x.at !== undefined) mp.alphaTest = x.at;',
+      '    if (x.e && !x.ul) {',
+      '      mp.emissive = new THREE.Color().setRGB(x.e[0], x.e[1], x.e[2], THREE.SRGBColorSpace || undefined);',
+      '      mp.emissiveIntensity = x.ei;',
+      '      if (x.em) mp.emissiveMap = loadTexture(x.em, q.wr);',
+      '    }',
+      '    if (x.nm && !x.ul) { mp.normalMap = loadTexture(x.nm, q.wr, true); mp.normalScale = new THREE.Vector2(x.ns, -x.ns); }',
+      '    if (x.ul) { delete mp.roughness; delete mp.metalness; }',
+      '    var mesh = new THREE.Mesh(g, x.ul ? new THREE.MeshBasicMaterial(mp) : new THREE.MeshStandardMaterial(mp));',
       '    mesh.castShadow = true;',
       '    mesh.receiveShadow = true;',
       '    mesh.name = "part_" + k;',
@@ -837,48 +1216,222 @@
     ].join('\n');
   }
 
+  /* ---------- فك الضغط (Meshopt / Draco) ---------- */
+  function addView(doc, bytes, stride) {
+    doc.buffers.push(bytes);
+    return doc.json.bufferViews.push({ buffer: doc.buffers.length - 1, byteOffset: 0, byteLength: bytes.byteLength, byteStride: stride }) - 1;
+  }
+  async function decompress(doc) {
+    const j = doc.json;
+    for (const bv of j.bufferViews || []) {
+      const e = bv.extensions && bv.extensions.EXT_meshopt_compression;
+      if (!e) continue;
+      try {
+        const D = global.MeshoptDecoder; await D.ready;
+        const src = doc.buffers[e.buffer], out = new Uint8Array(e.count * e.byteStride), at = e.byteOffset || 0;
+        D.decodeGltfBuffer(out, e.count, e.byteStride, src.subarray(at, at + e.byteLength), e.mode, e.filter);
+        doc.buffers.push(out); bv.buffer = doc.buffers.length - 1; bv.byteOffset = 0; bv.byteLength = out.length;
+      } catch (err) { console.warn('[glb] meshopt', err); }
+    }
+    let draco = null;
+    const TYPES = { 5120: 1, 5121: 2, 5122: 3, 5123: 4, 5125: 6, 5126: 9 };
+    for (const mesh of j.meshes || []) for (const prim of mesh.primitives) {
+      const e = prim.extensions && prim.extensions.KHR_draco_mesh_compression;
+      if (!e) continue;
+      try {
+        // ملفوف في object عشان موديول Emscripten "thenable" وممكن يعلّق الـ await
+        if (!draco) draco = await new Promise(ok => global.DracoDecoderModule({ onModuleLoaded: m => ok({ m }) }));
+        const M = draco.m, dec = new M.Decoder(), geo = new M.Mesh(), v = doc.json.bufferViews[e.bufferView];
+        const data = doc.buffers[v.buffer].subarray(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength);
+        try {
+          if (!dec.DecodeArrayToMesh(data, data.length, geo).ok()) throw new Error('draco');
+          const read = (size, fill) => { const p = M._malloc(size); fill(p); const o = M.HEAPU8.slice(p, p + size); M._free(p); return o; };
+          for (const name in e.attributes) {
+            if (prim.attributes[name] === undefined) continue;
+            const acc = j.accessors[prim.attributes[name]], at = dec.GetAttributeByUniqueId(geo, e.attributes[name]);
+            const unit = CT[acc.componentType][1], size = geo.num_points() * NC[acc.type] * unit;
+            const out = read(size, p => dec.GetAttributeDataArrayForAllPoints(geo, at, TYPES[acc.componentType], size, p));
+            prim.attributes[name] = j.accessors.push(Object.assign({}, acc, { bufferView: addView(doc, out, NC[acc.type] * unit), byteOffset: 0, count: geo.num_points(), sparse: undefined })) - 1;
+          }
+          const n = geo.num_faces() * 3, ids = read(n * 4, p => dec.GetTrianglesUInt32Array(geo, n * 4, p));
+          prim.indices = j.accessors.push({ bufferView: addView(doc, ids, 4), componentType: 5125, type: 'SCALAR', count: n }) - 1;
+          prim.mode = 4; delete prim.extensions.KHR_draco_mesh_compression;
+        } finally { M.destroy(geo); M.destroy(dec); }
+      } catch (err) { console.warn('[glb] draco', err); }
+    }
+    return doc;
+  }
+
+  /* ---------- المسار السريع المضمون ----------
+     كل الموديل في جزء واحد، والألوان بتتقري من الخامة وتتحط على النقط. مرور خطي واحد أو اتنين، فبيطلع ناتج مهما كان التعقيد. */
+  const LITE_TRIS = 200000;
+  function pixelsOf(src) {
+    return new Promise(done => {
+      if (!src || typeof Image === 'undefined') return done(null);
+      const img = new Image(), end = v => { clearTimeout(t); done(v); }, t = setTimeout(() => done(null), 3000);
+      img.onload = () => {
+        try {
+          const c = document.createElement('canvas'); c.width = c.height = 128;
+          const g = c.getContext('2d'); g.drawImage(img, 0, 0, 128, 128);
+          end(g.getImageData(0, 0, 128, 128).data);
+        } catch (e) { end(null); }
+      };
+      img.onerror = () => end(null);
+      img.src = src;
+    });
+  }
+  async function buildLite(name, meshes, step) {
+    await step(60, 'الموديل تقيل جداً — بنجهّز نسخة مبسّطة…');
+    const tex = new Map();
+    for (const m of meshes) if (m.tex && !tex.has(m.tex) && tex.size < 200) tex.set(m.tex, await pixelsOf(m.tex));
+    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (const m of meshes) for (let i = 0; i < m.P.length; i++) {
+      const v = m.P[i], k = i % 3;
+      if (!Number.isFinite(v)) continue;
+      if (v < mn[k]) mn[k] = v; if (v > mx[k]) mx[k] = v;
+    }
+    if (!Number.isFinite(mn[0] + mn[1] + mn[2])) throw new Error('الملف مفيهوش نقط سليمة');
+    const span = Math.max(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) || 1;
+    const lin = c => Math.pow(Math.max(0, c), 2.2), wrap = v => v - Math.floor(v);
+    let G = 500, sum, I;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const ids = new Map(); sum = []; I = [];
+      for (const m of meshes) {
+        const px = tex.get(m.tex), P = m.P, remap = new Int32Array(P.length / 3).fill(-1);
+        for (let v = 0; v < remap.length; v++) {
+          const x = P[v*3], y = P[v*3+1], z = P[v*3+2];
+          if (!Number.isFinite(x + y + z)) continue;
+          const key = Math.floor((x - mn[0]) / span * G) + (G + 1) * (Math.floor((y - mn[1]) / span * G) + (G + 1) * Math.floor((z - mn[2]) / span * G));
+          let id = ids.get(key);
+          if (id === undefined) { id = sum.length / 7; ids.set(key, id); sum.push(0, 0, 0, 0, 0, 0, 0); }
+          remap[v] = id;
+          let at = -1;
+          if (px && m.U) at = (Math.floor(wrap(m.U[v*2+1] || 0) * 128) * 128 + Math.floor(wrap(m.U[v*2] || 0) * 128)) * 4;
+          const s = id * 7;
+          sum[s] += x; sum[s+1] += y; sum[s+2] += z; sum[s+6]++;
+          for (let k = 0; k < 3; k++) sum[s+3+k] += lin(m.color[k] * (at >= 0 ? px[at+k] / 255 : 1)) * (m.C ? m.C[v*3+k] : 1);
+        }
+        for (let t = 0; t + 2 < m.I.length; t += 3) {
+          const a = remap[m.I[t]], b = remap[m.I[t+1]], c = remap[m.I[t+2]];
+          if (a >= 0 && b >= 0 && c >= 0 && a !== b && b !== c && a !== c) I.push(a, b, c);
+        }
+      }
+      if (I.length / 3 <= LITE_TRIS || G <= 4) break;
+      G = Math.max(4, Math.floor(G * Math.min(0.85, Math.sqrt(LITE_TRIS * 3 / I.length))));
+      await step(70 + attempt, 'بنخفّف أكتر…');
+    }
+    if (!I.length) throw new Error('الملف مفيهوش أسطح تتعرض');
+    const n = sum.length / 7, P = new Float32Array(n * 3), C = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { P[i*3+k] = sum[i*7+k] / sum[i*7+6]; C[i*3+k] = sum[i*7+3+k] / sum[i*7+6]; }
+    const part = subset({ P, C, N: null, U: null, color: [1, 1, 1], metal: 0, rough: 0.8, wrap: [0, 0], extra: { ds: 1 }, texIndex: -1 }, Uint32Array.from(I));
+    const size = centerMeshes([part]);
+    await step(92, 'بنبني الكائن…');
+    const code = buildSobjCode(name, [part], [], 2000);
+    return { parts: [part], size, code, lines: code.split('\n').length, lite: true };
+  }
+
   /* ---------- الواجهة ----------
    مفيش حد أقصى لحجم الملف. الملف الخام بيتقري في الذاكرة بس ومش بيتحفظ في أي مكان. */
-  async function convertFiles(files) {
+  async function convertFiles(files, opts) {
     const list = Array.from(files || []);
     if (!list.length) throw new Error('مفيش ملف');
     const main = list.find(f => /\.(glb|gltf|fbx)$/i.test(f.name));
     if (!main) throw new Error('لازم ملف fbx أو glb أو gltf');
     const ext = main.name.split('.').pop().toLowerCase();
     let meshes;
+    const step = async (pct, text) => { if (opts && opts.onProgress) { opts.onProgress(pct, text); await new Promise(f => setTimeout(f, 30)); } };
+    await step(5, 'بنقرا الملف…');
     if (ext === 'glb') {
       const extFiles = new Map();
       for (const f of list) if (f !== main) extFiles.set(f.name.toLowerCase(), await f.arrayBuffer());
-      meshes = extractGLTFMeshes(parseGLB(await main.arrayBuffer()), extFiles);
+      meshes = extractGLTFMeshes(await decompress(parseGLB(await main.arrayBuffer())), extFiles);
     } else if (ext === 'gltf') {
       const extFiles = new Map();
       for (const f of list) if (f !== main) extFiles.set(f.name.toLowerCase(), await f.arrayBuffer());
-      meshes = extractGLTFMeshes(parseGLTF(await main.text(), extFiles), extFiles);
+      meshes = extractGLTFMeshes(await decompress(parseGLTF(await main.text(), extFiles)), extFiles);
     } else {
       meshes = extractFBXMeshes(await parseFBX(await main.arrayBuffer()));
     }
     if (!meshes.length) throw new Error('مفيش ميش قابل للتحويل في الملف');
     const name = main.name.replace(/\.(glb|gltf|fbx)$/i, '');
     const sourceTris = Math.round(triCountOf(meshes));
+    await step(25, 'بنجمّع الأجزاء (' + sourceTris.toLocaleString('en') + ' مثلث)…');
     let parts = mergeByMaterial(meshes);
-    // التبسيط اتشال من المسار: المثلثات بتفضل كلها
-    // التكستشر: نفس الصورة مرة واحدة، مصغّرة
+    if (opts && opts.maxLines) {
+      let b = null; // المعالجة الكاملة بتاخد وقتها مهما كان التعقيد، والنسخة الخفيفة آخر حل
+      try { b = await buildWithin(name, parts, opts.maxLines, step); }
+      catch (e) { if (/اتلغى/.test(e && e.message)) throw e; console.warn('[glb] fallback', e); }
+      if (!b) b = await buildLite(name, meshes, step);
+      const t = Math.round(triCountOf(b.parts));
+      return { name, code: b.code, size: b.size, lines: b.lines, meshCount: b.parts.length, triangles: t,
+               sourceTriangles: sourceTris, lite: !!b.lite, simplified: t < sourceTris, codeKB: +(b.code.length / 1024).toFixed(1) };
+    }
+    const isStatic = !!(opts && opts.isStatic);
+    // موديل ضخم جداً بيوقّع المحرك: تبسيط خفيف مش باين لحد سقف آمن
+    if (isStatic && triCountOf(parts) > STATIC_MAX_TRIS) {
+      await step(40, 'الموديل ضخم — بنخففه من غير ما شكله يبوظ…');
+      parts = await smartSimplify(parts, STATIC_MAX_TRIS, f => step(40 + Math.round(f * 25), 'تخفيف ذكي…'));
+    }
+    // التكستشر: نفس الصورة مرة واحدة، ومحدودة المقاس عشان الذاكرة
+    await step(65, 'بنجهّز الخامات…');
+    const side = isStatic ? STATIC_TEX : TEX_MAX;
+    const done = new Map();
+    const lim = async src => { if (!done.has(src)) done.set(src, await limitTexture(src, side)); return done.get(src); };
     const texMap = new Map(), texList = [];
     for (const m of parts) {
+      const x = m.extra = Object.assign({}, m.extra);
+      if (x.nm) x.nm = await lim(x.nm);
+      if (x.em) x.em = await lim(x.em);
       if (!m.tex) continue;
-      if (!texMap.has(m.tex)) {
-        const small = await shrinkTexture(m.tex);
-        texMap.set(m.tex, small ? texList.length : -1);
-        if (small) texList.push(small);
-      }
+      if (!texMap.has(m.tex)) { texMap.set(m.tex, texList.length); texList.push(await lim(m.tex)); }
       m.texIndex = texMap.get(m.tex);
-      if (m.texIndex < 0) m.texIndex = -1;
     }
+    await step(85, 'بنبني الكائن…');
     const size = centerMeshes(parts);
     const tris = Math.round(triCountOf(parts));
-    const code = buildSobjCode(name, parts, texList);
+    let code = buildSobjCode(name, parts, texList, isStatic ? 0 : 2000);
+    if (opts && opts.isStatic) code = staticCode(name, tris, size, code);
     return { name, code, size, meshCount: parts.length, triangles: tris, sourceTriangles: sourceTris,
              simplified: tris < sourceTris, codeKB: +(code.length / 1024).toFixed(1) };
+  }
+
+  /* كائن ثابت: نفس المثلثات والخامات + كاش مشترك للمجسمات (النسخ والاختبار فوريين) + لمس/اختيار بصندوق خفيف */
+  function staticCode(name, tris, size, code) {
+    let h = 2166136261 >>> 0; // بصمة المحتوى: موديلين بنفس الحجم وألوان مختلفة مايتلخبطوش
+    for (let i = 0; i < code.length; i++) { h ^= code.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    const key = 'g' + code.length + '_' + h + '_' + tris + '_' + size.join('x');
+    const a = '  for (var k = 0; k < PARTS.length; k++) {', z = '})(typeof Game';
+    const head = code.slice(0, code.indexOf('  var textures = {};'));
+    const loop = code.slice(code.indexOf('  var textures = {};'), code.indexOf(z));
+    const body = [
+      '  var CACHE = window.__hawaGeo || (window.__hawaGeo = {}), KEY = ' + JSON.stringify(key) + ';',
+      '  function build(root) {', loop, '  }',
+      '  var src = CACHE[KEY];',
+      '  if (!src) { src = CACHE[KEY] = new THREE.Group(); build(src); }',
+      '  root.userData.__staticGlb = 1;',
+      '  src.children.forEach(function (s) {',
+      '    var m = new THREE.Mesh(s.geometry, s.material.clone());',
+      '    m.castShadow = m.receiveShadow = true; m.name = s.name;',
+      '    if (!s.geometry.boundingBox) s.geometry.computeBoundingBox();',
+      '    m.raycast = function (rc, out) {',
+      '      var inv = new THREE.Matrix4().copy(this.matrixWorld).invert();',
+      '      var r = rc.ray.clone().applyMatrix4(inv), p = new THREE.Vector3(), b = this.geometry.boundingBox;',
+      '      if (!r.intersectBox(b, p)) return;',
+      '      var n = new THREE.Vector3(), best = 1e9;',
+      '      ["x","y","z"].forEach(function (ax) {',
+      '        [[b.min[ax], -1], [b.max[ax], 1]].forEach(function (f) {',
+      '          var d = Math.abs(p[ax] - f[0]); if (d < best) { best = d; n.set(0, 0, 0); n[ax] = f[1]; }',
+      '        });',
+      '      });',
+      '      p.applyMatrix4(this.matrixWorld);',
+      '      var dist = rc.ray.origin.distanceTo(p);',
+      '      if (dist >= rc.near && dist <= rc.far) out.push({ distance: dist, point: p, object: this, face: { normal: n } });',
+      '    };',
+      '    root.add(m);',
+      '  });'
+    ].join('\n');
+    return '// HAWA_STATIC_GLB name=' + String(name).replace(/[\r\n]/g, ' ') + ' | tris=' + tris + ' | size=' + size.join('x') + '\n' +
+      head + body + '\n' + code.slice(code.indexOf(z)) + '\n//HAWA_STATIC_END';
   }
 
   global.HawaModelConverter = { convertFiles, parseGLB, parseGLTF, parseFBX, buildSobjCode, octEncode, octDecode, weldVerts, loadNamedParts, loadNamedPartsFBX };

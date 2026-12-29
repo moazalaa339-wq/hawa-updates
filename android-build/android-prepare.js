@@ -7,7 +7,8 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const WWW = path.join(ROOT, 'www');
 
-const SKIP_DIRS = new Set(['تحميل متطلبات الكامله', '__pycache__', 'electron', 'dist', 'dist-android', 'release', 'node_modules', 'android', 'android-build', 'native-android', 'android-icons', 'www', 'hawa_data', 'scripts', 'samples', 'vendor', '.git', '.github']);
+const SKIP_DIRS = new Set(['تحميل متطلبات الكامله', '__pycache__', 'electron', 'dist', 'dist-android', 'release', 'node_modules', 'android', 'android-build', 'native-android', 'android-icons', 'www', 'hawa_data', 'scripts', 'samples', '.git', '.github']);
+/* vendor/ (أدوات الكاميرا: vendor/mediapipe) لازم تدخل الـ APK — v2.89.96 */
 const SKIP_EXT = new Set(['.bat', '.sh', '.py', '.txt', '.gs', '.md']);
 /* ملفات التعليمات التلقائية (AUTO_*.txt / auto_*.txt) لازم تدخل الـ APK — المحرك بيعمل fetch ليها */
 const KEEP_TXT = /^auto[_-].*\.txt$/i;
@@ -46,7 +47,7 @@ fs.writeFileSync(path.join(WWW, 'version.js'), 'window.HAWA_VERSION = ' + JSON.s
 (function patchWebForMobile() {
   const VIEWPORT = '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">';
   const INJECT_CSS = '<meta name="color-scheme" content="dark"><link rel="stylesheet" href="hawa-mobile.css">';
-  const INJECT_JS = '<script src="hawa-mobile.js"></script><script src="hawa-mobile-update.js"></script>';
+  const INJECT_JS = '<script src="hawa-bigstore.js"></script><script src="hawa-mobile.js"></script><script src="hawa-mobile-update.js"></script>';
   const SA = { top: 'sat', bottom: 'sab', left: 'sal', right: 'sar' };
   const envRe = /env\(\s*safe-area-inset-(top|bottom|left|right)\s*(?:,[^)]*)?\)/g;
   let pages = 0, vp = 0, envFix = 0, fonts = 0;

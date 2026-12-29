@@ -656,6 +656,7 @@ body.lobby-open #btnLobbyBackGames:hover{border-color:#7ff0dc}
 <script src="player-preview.js"></script>
 <script src="hawa-net-config.js"></script>
 <script src="hawa-start-sync.js"></script>
+<script src="hawa-motion.js"></script>
 <script src="play-runtime.js"></script>
 <script src="hawa-perf-core-frames.js"></script>
 <script src="hawa-perf-core-play.js"></script>
@@ -1322,6 +1323,7 @@ async function lanNativeStart() {
    بنطلب المايك مرة واحدة ونقفله فوراً عشان يظهر العنوان الحقيقي. */
 let _lanIceUnlocked = false;
 async function hawaUnlockLanIce() {
+  if (window.hawaDesktop) return;   // نسخة الكمبيوتر: مش محتاجين نلمس المايك خالص (main.js)
   if (_lanIceUnlocked) return;
   _lanIceUnlocked = true;
   try {
@@ -2143,8 +2145,13 @@ function setPlayerReady(id, ready) {
 }
 function broadcastLobby() {
   if (!net || !isHost) return;
-  net.broadcast({ t: 'lobby', players: roomPlayers, progressWaived: !!progressWaived });
+  net.broadcast({ t: 'lobby', players: roomPlayers, progressWaived: !!progressWaived, voice: lobbyVoiceOn() });
 }
+function lobbyVoiceOn() {
+  const el = document.getElementById('lobbyMic');
+  return el ? !!el.checked : roomVoice;
+}
+document.getElementById('lobbyMic').addEventListener('change', () => { roomVoice = lobbyVoiceOn(); broadcastLobby(); });
 function broadcastReady() {
   if (!net) return;
   const msg = { t: 'ready', id: isHost ? 'host' : (net.peerId || net.id), ready: myReady, slot: mySlot };
@@ -2175,6 +2182,7 @@ $('#btnReady').onclick = () => {
     broadcastLobby();
   } else if (net) {
     try {
+      if (net.setReady) net.setReady(myReady);
       const msg = { t: 'ready', slot: mySlot, ready: myReady, name: me && me.name };
       if (typeof net.send === 'function') net.send(msg);
       else if (typeof net.broadcast === 'function') net.broadcast(msg);
@@ -2193,6 +2201,7 @@ $('#btnDoCreate').onclick = async () => {
   const hn = ($('#hostName') && $('#hostName').value || 'مضيف').trim() || 'مضيف';
   if (!rn && netType !== 'codes') { $('#createMsg').className='msg err'; $('#createMsg').textContent='⚠ اكتب اسم الرووم'; return; }
   roomVoice = !!(document.getElementById('roomMic') && document.getElementById('roomMic').checked);
+  ['lobbyMic', 'lobbyMicFloat'].forEach(id => { const el = document.getElementById(id); if (el) el.checked = roomVoice; });
   isHost = true; try { if (typeof syncLobbyProgressUI==='function') syncLobbyProgressUI(); } catch(_){} 
   myReady = false;
   progressWaived = false;
@@ -2240,12 +2249,12 @@ $('#btnDoCreate').onclick = async () => {
     };
     const onMessageHost = (from, msg) => {
       try { if (hawaSync && msg && msg.t === 'play_ready') hawaSync.onNet(msg); } catch (_) {}
-      if (msg && msg.t === 'pad') { const pp = roomPlayers.find(x => x.id === from || x.slot === msg.slot); if (pp) { pp.pad = !!msg.ok; renderSlots(); broadcastLobby(); } }
+      if (msg && msg.t === 'pad') { const pp = roomPlayers.find(x => x.id === from) || roomPlayers.find(x => x.slot === msg.slot); if (pp) { pp.pad = !!msg.ok; renderSlots(); broadcastLobby(); } }
       if (msg && msg.t === 'ready') {
-        const p = roomPlayers.find(x => x.id === from || x.slot === msg.slot);
+        const p = roomPlayers.find(x => x.id === from) || roomPlayers.find(x => x.slot === msg.slot);
         if (p) { p.ready = !!msg.ready; renderSlots(); broadcastLobby(); }
       } else if (msg && msg.t === 'progress') {
-        const pp = roomPlayers.find(x => x.id === from || x.slot === msg.slot);
+        const pp = roomPlayers.find(x => x.id === from) || roomPlayers.find(x => x.slot === msg.slot);
         if (pp) { pp.progressOk = !!msg.ok; pp.progressName = msg.name || ''; renderSlots(); broadcastLobby(); }
       } else if (msg && msg.t === 'progressWaive') {
         progressWaived = !!msg.waived;
@@ -2300,18 +2309,20 @@ $('#btnDoCreate').onclick = async () => {
             if (!Array.isArray(plist) || !plist.length) return;
             // دمج لاعبين من سيرفر اللان مع حالة اللوبي الحالية
             const byId = new Map(roomPlayers.map(p => [p.id, p]));
+            let changed = false;
             plist.forEach(function(sp) {
               if (!sp || !sp.id) return;
               const cur = byId.get(sp.id);
               if (cur) {
-                if (sp.name) cur.name = sp.name;
-                if (sp.slot) cur.slot = +sp.slot;
+                if (sp.name && cur.name !== sp.name) { cur.name = sp.name; changed = true; }
+                if (sp.slot && cur.slot !== +sp.slot) { cur.slot = +sp.slot; changed = true; }
+                if (!cur.host && sp.ready != null && !!cur.ready !== !!sp.ready) { cur.ready = !!sp.ready; changed = true; }
                 if (sp.host) cur.host = true;
               } else if (!sp.host) {
                 // سيظهر عبر onPeerJoin عند فتح القناة — لا نضيف مكرر
               }
             });
-            renderSlots();
+            if (changed) { renderSlots(); broadcastLobby(); try { updStartBtn(); } catch (_) {} }
           } catch (_) {}
         }
       };
@@ -2521,6 +2532,8 @@ $('#btnDoJoin').onclick = async () => {
           if (progressWaived) { try { roomPlayers.forEach(p => { if (p) p.progressOk = true; }); } catch(_){} }
           try { syncLobbyProgressUI(); renderSlots(); } catch(_){}
         }
+        if (msg.t === 'linkfail') { const m = $('#lobbyMsg'); m.className = 'msg err'; m.textContent = '⚠ القناة المباشرة مع المضيف مفتحتش. شغّل fix-lan-firewall.bat على الجهازين واتأكد إن الواي فاي مش عازل الأجهزة (AP isolation).'; }
+        if (msg.t === 'lobby' && msg.voice != null) window.__hawaRoomVoice = !!msg.voice;
         if (msg.t === 'lobby' && msg.players) {
           roomPlayers = msg.players.map(p => Object.assign({ ready: !!p.ready, progressOk: !!p.progressOk }, p));
           if (msg.progressWaived != null) {
@@ -2791,6 +2804,8 @@ if ($('#codesMakeAnswer')) $('#codesMakeAnswer').onclick = async () => {
           if (progressWaived) { try { roomPlayers.forEach(p => { if (p) p.progressOk = true; }); } catch(_){} }
           try { syncLobbyProgressUI(); renderSlots(); } catch(_){}
         }
+        if (msg.t === 'linkfail') { const m = $('#lobbyMsg'); m.className = 'msg err'; m.textContent = '⚠ القناة المباشرة مع المضيف مفتحتش. شغّل fix-lan-firewall.bat على الجهازين واتأكد إن الواي فاي مش عازل الأجهزة (AP isolation).'; }
+        if (msg.t === 'lobby' && msg.voice != null) window.__hawaRoomVoice = !!msg.voice;
         if (msg.t === 'lobby' && msg.players) {
           roomPlayers = msg.players.map(p => Object.assign({ ready: !!p.ready, progressOk: !!p.progressOk }, p));
           if (msg.progressWaived != null) {
@@ -2828,6 +2843,7 @@ $('#btnStart').onclick = async () => {
   }
   try { hawaShowStartLoading(); } catch (_) {}
   const voice = !!(document.getElementById('lobbyMic') && document.getElementById('lobbyMic').checked);
+  roomVoice = voice;
   // ابث البدء فوراً قبل أي تجهيز (كان بيستنى حفظ اللعبة كلها الأول فالإشارة بتتأخر)
   const sid = 'st' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   hawaEnsureSync(true);
@@ -3045,7 +3061,19 @@ async function startPlay(opts) {
     goPlay(opts);
   }
 }
+// المايك مقفول للرووم: اقفل مسار الصوت نهائياً (ولا بايت صوت ولا RTCP)
+function hawaStripVoice(net) {
+  try {
+    net.forEachChannel && net.forEachChannel(e => {
+      if (!e || !e.pc || !e.pc.getTransceivers) return;
+      e.pc.getTransceivers().forEach(t => {
+        if (t.receiver && t.receiver.track && t.receiver.track.kind === 'audio') { try { t.stop(); } catch (_) {} }
+      });
+    });
+  } catch (err) { console.warn('strip voice', err); }
+}
 function goPlay(opts) {
+  if (opts.mode === 'online' && opts.voice === false && opts.net) hawaStripVoice(opts.net);
   // أونلاين مع اتصال حي: نفس النافذة + iframe (متضيعش الشبكة ولا تروح قائمة فاضية)
   if (opts.mode === 'online' && opts.net) {
     try {

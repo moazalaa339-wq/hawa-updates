@@ -85,6 +85,17 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
   box-shadow:0 4px 14px rgba(0,0,0,.4);cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none}
 .hawa-objstore-btn:active{filter:brightness(.92);transform:scale(.99)}
 </style>
+<style id="hawaDockFix">
+/* سكرول واحد للقسم كله: من غير قوائم بتسكرول جوه لوحة بتسكرول */
+html body #dock > * { flex-shrink: 0; }
+html body #dock #pList, html body #dock #sList, html body #dock #prList { max-height: none !important; overflow: visible !important; }
+/* الكائنات البرمجية: كارتين في الصف وشكل الكائن على الكارت */
+html body #sList { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+#sList .sobj-thumb { width: 100%; aspect-ratio: 1; display: grid; place-items: center; font-size: 34px; border-radius: 10px; background: radial-gradient(circle at 50% 40%, #2b2741, #100e1a 75%); overflow: hidden; }
+#sList .sobj-thumb img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+</style>
+<style>/* زر «المشاريع» يظهر بس وأنت جوه مشروع فيديو مفتوح */
+body:not(.hv-open) #hvTopProj{display:none!important}</style>
 </head>
 <body>
 <!-- تبديل الواجهة على الموبايل في الاختبار النصفي: بناء مؤقت ⇄ اختبار حي — أيقونات مضغوطة غير مشتتة -->
@@ -180,7 +191,7 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
       <a class="hawa-objstore-btn" href="https://codak-felhawa.site/products.html" target="_blank" rel="noopener noreferrer" data-objstore="1">🛒 متجر الملفات البرمجية</a>
       <div class="sub"><span>ملفات البرمجة</span><span id="pCount" class="mut">0</span></div>
       <div class="row">
-        <button type="button" id="pDlAll" class="media-btn" title="تحميل كل ملفات القسم كـ ZIP">⬇ تحميل الكل</button>
+        <button type="button" id="pDlAll" class="media-btn" title="تحميل كل ملفات القسم كـ ZIP">⬇ تحميل جميع الملفات</button>
         <button id="pNew" class="pri">＋ ملف جديد</button>
         <button id="pUp">⬆ رفع</button>
         <button id="pAuto" title="تلقائي">⬇</button>
@@ -196,9 +207,10 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
       <a class="hawa-objstore-btn" href="https://codak-felhawa.site/products.html" target="_blank" rel="noopener noreferrer" data-objstore="1">🛒 متجر الكائنات البرمجية</a>
       <div class="sub"><span>كائنات برمجية</span><span id="sCount" class="mut">0</span></div>
       <div class="row sobj-toolbar">
-        <button type="button" id="sDlAll" class="media-btn" title="تحميل كل ملفات القسم كـ ZIP">⬇ تحميل الكل</button>
+        <button type="button" id="sDlAll" class="media-btn" title="تحميل كل ملفات القسم كـ ZIP">⬇ تحميل جميع الملفات</button>
         <button id="sNew" class="pri">＋ كائن جديد</button>
         <button id="sUp">⬆ رفع</button>
+        <button type="button" id="sGlbUp" data-glb-up title="رفع موديل GLB وتحويله لكائن برمجي">🧊 رفع موديل GLB</button>
         <button id="sAuto" title="تلقائي">⬇</button>
         <button type="button" id="sNewFolder" class="media-btn mf-newdir" title="مجلد جديد">＋ مجلد</button>
         <button type="button" id="sEnterBtn" class="media-btn" hidden>➕ ادخال</button>
@@ -213,7 +225,7 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
       <a class="hawa-objstore-btn" href="https://codak-felhawa.site/products.html" target="_blank" rel="noopener noreferrer" data-objstore="1">🛒 متجر البرمجيات</a>
       <div class="sub"><span>ملفات التقدم</span><span id="prCount" class="mut">0</span></div>
       <div class="row">
-        <button type="button" id="prDlAll" class="media-btn" title="تحميل كل ملفات القسم كـ ZIP">⬇ تحميل الكل</button>
+        <button type="button" id="prDlAll" class="media-btn" title="تحميل كل ملفات القسم كـ ZIP">⬇ تحميل جميع الملفات</button>
         <button id="prNew" class="pri">＋ ملف جديد</button>
         <button id="prUp">⬆ رفع</button>
         <button id="prAuto" title="تلقائي حفظ التقدم">⬇ تلقائي</button>
@@ -242,10 +254,9 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
           <button data-g="move" class="on" title="نقل"><span class="ico" data-ic="move"></span><i>نقل</i></button>
           <button data-g="rotate" title="تدوير"><span class="ico" data-ic="rotate"></span><i>تدوير</i></button>
           <button data-g="scale" title="حجم"><span class="ico" data-ic="scale"></span><i>حجم</i></button>
+          <button type="button" id="gUni" title="الحجم الكلي"><span class="ico" data-ic="scale"></span><i>الحجم الكلي</i></button>
         </div>
         <div class="gseg">
-          <button id="gUp" data-a="up" title="طلوع"><span class="ico" data-ic="up"></span><i>طلوع</i></button>
-          <button id="gDown" data-a="down" title="نزول"><span class="ico" data-ic="down"></span><i>نزول</i></button>
           <button id="gVis" data-a="vis" title="إظهار / إخفاء"><span class="ico" data-ic="eye"></span><i id="gVisT">إخفاء</i></button>
         </div>
         <div class="gseg">
@@ -341,7 +352,11 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
       <button type="button" id="tcBuild" class="tc-opt tc-opt-main">
         <span class="tc-ico">⧉</span>
         <span class="tc-title">اختبار نصفي (بناء / لعب / معاً)</span>
-        <span class="tc-sub">مثل Unity — Scene و Game مع التبديل</span>
+      </button>
+      <button type="button" id="tcOnline" class="tc-opt" hidden>
+        <span class="tc-ico">🌐</span>
+        <span class="tc-title">اختبار أونلاين</span>
+        <span class="tc-sub">2 أو 3 أجهزة على حسب نقاط الأونلاين · Shift+5 للتبديل</span>
       </button>
     </div>
   </div>
@@ -608,6 +623,10 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
 <script src="jszip.min.js"></script>
 <script src="peerjs.min.js"></script>
 <script src="hawa-dir.js"></script>
+<script src="hawa-lib-add.js"></script>
+<script src="hawa-meshopt.js"></script>
+<script src="hawa-meshopt-decoder.js"></script>
+<script src="hawa-draco-decoder.js"></script>
 <script src="hawa-model-converter.js"></script>
 <script src="hawa-vr-bridge.js"></script>
 <script src="hawa-video-store.js"></script>
@@ -615,6 +634,11 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
 <script src="hawa-joints.js"></script>
 <script src="hawa-doc-readers.js"></script>
 <script src="hawa-doc-viewer.js"></script>
+<script src="hawa-motion.js"></script>
+<script src="hawa-scroll-fix.js"></script>
+<script src="hawa-advanced.js"></script>
+<script src="hawa-groups.js"></script>
+<script src="hawa-speech.js"></script>
 <script src="engine.js"></script>
 <script src="hawa-video.js"></script>
 <script src="hawa-char-source.js"></script>
@@ -634,6 +658,7 @@ button[data-proxy="bStorage"], button[data-proxy="bProjUp"],
 <script src="hawa-perf-core-cull.js"></script>
 <script src="hawa-perf-hawa-perf.js"></script>
 <script src="hawa-mobile-build.js"></script>
+<script src="hawa-online-test.js"></script>
 
 <script>
 (function(){var m=document.getElementById('barMenu');if(!m)return;

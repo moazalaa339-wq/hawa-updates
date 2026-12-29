@@ -67,11 +67,24 @@ public class MainActivity extends BridgeActivity {
             ctl.setAppearanceLightNavigationBars(false);
         }
 
+        final HawaKv kv = new HawaKv(getFilesDir());
+        if (savedInstanceState == null) kv.clear("s");   /* بيانات الجلسة القديمة */
+
         web = getBridge() != null ? getBridge().getWebView() : null;
         if (web != null) {
             web.setBackgroundColor(BG);
             web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
             final Object hawaBridge = new Object() {
+                /* تخزين القيم الكبيرة (hawa-bigstore.js) */
+                @JavascriptInterface public boolean kvBegin(String ns, String key) { return kv.begin(ns, key); }
+                @JavascriptInterface public boolean kvAppend(String chunk) { return kv.append(chunk); }
+                @JavascriptInterface public boolean kvCommit() { return kv.commit(); }
+                @JavascriptInterface public int kvOpen(String ns, String key) { return kv.open(ns, key); }
+                @JavascriptInterface public String kvChunk(int off, int len) { return kv.chunk(off, len); }
+                @JavascriptInterface public void kvClose() { kv.close(); }
+                @JavascriptInterface public void kvRemove(String ns, String key) { kv.remove(ns, key); }
+                @JavascriptInterface public void kvClear(String ns) { kv.clear(ns); }
+
                 @JavascriptInterface
                 public String getInsets() {
                     return "{\"top\":" + insTop + ",\"bottom\":" + insBottom

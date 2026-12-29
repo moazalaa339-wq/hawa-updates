@@ -16,40 +16,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # إزالة أي ملفات hand-tracking / MediaPipe قبل البناء
-      - name: Strip hand-tracking / MediaPipe assets
-        shell: bash
-        run: |
-          set -e
-          rm -rf vendor/mediapipe vendor/hand* models/hand* 2>/dev/null || true
-          rm -rf node_modules/@mediapipe 2>/dev/null || true
-          # أي مجلد أو ملف فيه mediapipe / hand landmarker / wasm tracking
-          find . -type d \( -iname '*mediapipe*' -o -iname '*hand*track*' -o -iname '*hand*land*' \) -prune -exec rm -rf {} + 2>/dev/null || true
-          find . -type f \( \
-            -iname '*hand*landmarker*' -o \
-            -iname '*hand*tracking*' -o \
-            -iname '*mediapipe*' -o \
-            -iname 'hand_landmark*' -o \
-            -iname 'palm_detection*' -o \
-            -iname '*hands*.tflite' -o \
-            -iname '*hands*.task' -o \
-            -iname '*hands*.binarypb' \
-          \) ! -path './.git/*' -delete 2>/dev/null || true
-          # تأكيد إن electron-builder مش هيضم vendor tracking
-          if [ -d vendor ]; then
-            echo "vendor/ موجود — بنفضي محتواه المتعلق بالتتبع فقط"
-            rm -rf vendor/mediapipe vendor/hand* 2>/dev/null || true
-          fi
-          echo "=== hand-tracking assets stripped (Windows) ==="
-          ls -la vendor 2>/dev/null || echo "no vendor/"
-
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-
-      # متعمّد: مش بننزّل نماذج MediaPipe / hand-tracking في الريليس
-      # - name: Download hand-tracking models (MediaPipe)
-      #   run: node get-hand-models.js
 
       - name: Generate version.js
         run: node gen-version.js
@@ -57,12 +26,13 @@ jobs:
       - name: Install dependencies
         run: npm install --no-fund --no-audit
 
-      - name: Strip hand-tracking again after npm install
-        shell: bash
-        run: |
-          rm -rf node_modules/@mediapipe vendor/mediapipe 2>/dev/null || true
-          find node_modules -type d -iname '*mediapipe*' -prune -exec rm -rf {} + 2>/dev/null || true
-          echo "post-npm strip done"
+      # أدوات الكاميرا (إيد + جسم) من npm — بتتحط جوه الإصدار
+      - name: Fetch camera tracking tools (MediaPipe)
+        run: node get-motion-models.js
+
+      # ملفات التعرف على الكلام (Whisper صغير) — بتتحط جوه الإصدار عشان الأوامر الصوتية تشتغل أوفلاين
+      - name: Fetch speech recognition files
+        run: node get-speech-models.js
 
       - name: Set publish target (owner/repo)
         env:
@@ -85,43 +55,44 @@ jobs:
       - name: Verify build files
         run: node verify-build.js
 
-      - name: Build and publish installer
+      - name: Build unpacked app (no installer yet)
+        shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        # على windows-latest: أول محاولة كاملة؛ لو فشل winCodeSign نعيد بدون تعديل exe ثم نطبّق الأيقونة بـ rcedit
-        run: |
-          set -e
-          if npx electron-builder --win --publish always; then
-            echo "electron-builder OK"
-          else
-            echo "إعادة المحاولة بدون signAndEditExecutable..."
-            npx electron-builder --win --publish always -c.win.signAndEditExecutable=false
-          fi
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --win --dir -c.win.signAndEditExecutable=false
 
       - name: Apply engine icon to HawaEngine.exe
         shell: bash
         run: |
           set -e
-          EXE="release/win-unpacked/HawaEngine.exe"
-          ICO="favicon.ico"
-          if [ ! -f "$EXE" ]; then
-            echo "WARNING: $EXE not found — skip icon"
-            exit 0
-          fi
-          if [ ! -f "$ICO" ]; then
-            ICO="build/icon.ico"
-          fi
-          if [ ! -f "$ICO" ]; then
-            echo "WARNING: no icon file"
-            exit 0
-          fi
-          RCEDIT=$(find "$LOCALAPPDATA/electron-builder/Cache" "$HOME/AppData/Local/electron-builder/Cache" -name 'rcedit*.exe' 2>/dev/null | head -1 || true)
-          if [ -n "$RCEDIT" ] && [ -f "$RCEDIT" ]; then
-            echo "rcedit: $RCEDIT"
-            "$RCEDIT" "$EXE" --set-icon "$ICO" && echo "✔ icon applied via cache rcedit" && exit 0
-          fi
-          echo "trying npx @electron/rcedit..."
-          npx --yes @electron/rcedit "$EXE" --set-icon "$ICO" && echo "✔ icon applied via npx" || echo "WARNING: could not set exe icon (installer icons still OK)"
+          npm install --no-save --no-fund --no-audit rcedit@4.0.1
+          node apply-icon.js release/win-unpacked/HawaEngine.exe favicon.ico
+
+      - name: Write app-update.yml (مصدر التحديث التلقائي)
+        shell: bash
+        run: |
+          set -e
+          mkdir -p release/win-unpacked/resources
+          printf 'provider: github\nowner: %s\nrepo: %s\nreleaseType: release\n' "${GITHUB_REPOSITORY%%/*}" "${GITHUB_REPOSITORY#*/}" > release/win-unpacked/resources/app-update.yml
+
+      # لو أي ملف تعرف (إيد/جسم/صوت) مش جوه البرنامج، الإصدار يقف هنا
+      - name: Check tracking and speech files inside the app
+        shell: bash
+        run: |
+          set -e
+          V=release/win-unpacked/resources/app/vendor
+          for f in mediapipe/hands/hand_landmark_full.tflite mediapipe/pose/pose_landmark_full.tflite speech/speech.json speech/lib/transformers.min.js \
+            speech/models/onnx-community/moonshine-tiny-ar-ONNX/onnx/decoder_model_merged_quantized.onnx \
+            speech/models/onnx-community/moonshine-tiny-ONNX/onnx/decoder_model_merged_quantized.onnx; do
+            test -s "$V/$f" || { echo "ناقص: $f"; exit 1; }
+          done
+
+      - name: Build and publish installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --win nsis --prepackaged release/win-unpacked --publish always
 
   android:
     name: Android APK (موبايل)
@@ -129,30 +100,6 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-
-      # إزالة أي ملفات hand-tracking / MediaPipe قبل البناء
-      - name: Strip hand-tracking / MediaPipe assets
-        shell: bash
-        run: |
-          set -e
-          rm -rf vendor/mediapipe vendor/hand* models/hand* 2>/dev/null || true
-          rm -rf node_modules/@mediapipe 2>/dev/null || true
-          find . -type d \( -iname '*mediapipe*' -o -iname '*hand*track*' -o -iname '*hand*land*' \) -prune -exec rm -rf {} + 2>/dev/null || true
-          find . -type f \( \
-            -iname '*hand*landmarker*' -o \
-            -iname '*hand*tracking*' -o \
-            -iname '*mediapipe*' -o \
-            -iname 'hand_landmark*' -o \
-            -iname 'palm_detection*' -o \
-            -iname '*hands*.tflite' -o \
-            -iname '*hands*.task' -o \
-            -iname '*hands*.binarypb' \
-          \) ! -path './.git/*' -delete 2>/dev/null || true
-          if [ -d vendor ]; then
-            rm -rf vendor/mediapipe vendor/hand* 2>/dev/null || true
-          fi
-          echo "=== hand-tracking assets stripped (Android) ==="
-          ls -la vendor 2>/dev/null || echo "no vendor/"
 
       - uses: actions/setup-node@v4
         with:
@@ -179,10 +126,6 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" --install "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
-      # متعمّد: مش بننزّل نماذج MediaPipe / hand-tracking في ريليس الموبايل
-      # - name: Download hand-tracking models (MediaPipe)
-      #   run: node get-hand-models.js
-
       - name: Generate version.js
         run: node gen-version.js
 
@@ -202,12 +145,13 @@ jobs:
       - name: Install npm packages
         run: npm install --no-fund --no-audit
 
-      - name: Strip hand-tracking again after npm install
-        shell: bash
-        run: |
-          rm -rf node_modules/@mediapipe vendor/mediapipe 2>/dev/null || true
-          find node_modules -type d -iname '*mediapipe*' -prune -exec rm -rf {} + 2>/dev/null || true
-          echo "post-npm strip done"
+      # أدوات الكاميرا (إيد + جسم) من npm — بتتحط جوه الـ APK
+      - name: Fetch camera tracking tools (MediaPipe)
+        run: node get-motion-models.js
+
+      # ملفات التعرف على الكلام (Whisper صغير) — بتتحط جوه الإصدار عشان الأوامر الصوتية تشتغل أوفلاين
+      - name: Fetch speech recognition files
+        run: node get-speech-models.js
 
       - name: Set publish target (update-config.json)
         env:
@@ -216,6 +160,15 @@ jobs:
 
       - name: Build APK
         run: node android-build/android-build.js
+
+      - name: Check tracking and speech files inside the APK
+        run: |
+          set -e
+          unzip -l dist-android/HawaEngine-debug.apk > apk.txt
+          for f in mediapipe/hands/hand_landmark_full.tflite mediapipe/pose/pose_landmark_full.tflite speech/speech.json \
+            moonshine-tiny-ar-ONNX/onnx/decoder_model_merged_quantized.onnx moonshine-tiny-ONNX/onnx/decoder_model_merged_quantized.onnx; do
+            grep -q "$f" apk.txt || { echo "ناقص من الـ APK: $f"; exit 1; }
+          done
 
       - name: Print APK signature fingerprint
         run: |

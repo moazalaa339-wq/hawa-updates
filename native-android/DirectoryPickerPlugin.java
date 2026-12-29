@@ -334,7 +334,8 @@ public class DirectoryPickerPlugin extends Plugin {
                 call.reject("تعذر إنشاء الملف: " + relPath);
                 return;
             }
-            OutputStream os = getContext().getContentResolver().openOutputStream(file.getUri(), "wt");
+            boolean append = Boolean.TRUE.equals(call.getBoolean("append", false));
+            OutputStream os = getContext().getContentResolver().openOutputStream(file.getUri(), append ? "wa" : "wt");
             if (os == null) {
                 call.reject("تعذر فتح الملف للكتابة");
                 return;
@@ -348,6 +349,7 @@ public class DirectoryPickerPlugin extends Plugin {
             JSObject ret = new JSObject();
             ret.put("ok", true);
             ret.put("path", relPath);
+            ret.put("appended", append);
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("writeText: " + e.getMessage());
@@ -375,7 +377,8 @@ public class DirectoryPickerPlugin extends Plugin {
                 return;
             }
             byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
-            OutputStream os = getContext().getContentResolver().openOutputStream(file.getUri(), "wt");
+            boolean append = Boolean.TRUE.equals(call.getBoolean("append", false));
+            OutputStream os = getContext().getContentResolver().openOutputStream(file.getUri(), append ? "wa" : "wt");
             if (os == null) {
                 call.reject("تعذر فتح الملف للكتابة");
                 return;
@@ -389,6 +392,7 @@ public class DirectoryPickerPlugin extends Plugin {
             JSObject ret = new JSObject();
             ret.put("ok", true);
             ret.put("path", relPath);
+            ret.put("appended", append);
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("writeBase64: " + e.getMessage());

@@ -73,11 +73,11 @@
       const pad = add(a.sh, new T.SphereGeometry(0.1 * b, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), M(acc, { metalness: 0.35 }), s * 0.012, 0.035, 0, 0, 0, s * -0.22);
       add(a.sh, new T.TorusGeometry(0.098 * b, 0.011, 6, 16), M(emb), s * 0.012, 0.037, 0, Math.PI / 2, 0, s * -0.22);
       add(a.el, sph(0.066 * b, 10, 8), M(suit), 0, 0, 0);                                         /* كرة المرفق */
-      add(a.el, box(0.1 * b, 0.07, 0.1 * b), M(dk(suit, 0.78)), 0, -0.095, 0);                    /* عضلة الساعد */
+      add(a.el, cyl(0.053 * b, 0.049 * b, 0.07, 14), M(dk(suit, 0.78)), 0, -0.095, 0);                    /* عضلة الساعد */
       add(a.el, cyl(0.062 * b, 0.056 * b, 0.075, 12), M(glove, { metalness: 0.3 }), 0, -0.22, 0);   /* كفة القفاز */
       add(a.el, new T.TorusGeometry(0.06 * b, 0.009, 6, 14), M(emb), 0, -0.186, 0, Math.PI / 2);
       if (a.wr) {
-        add(a.wr, sph(0.05, 10, 8), M(glove), 0, 0.0, 0);
+        add(a.wr, sph(0.03, 10, 8), M(glove), 0, 0.0, 0);
         const gm = M(glove, { roughness: 0.6 });
         a.wr.traverse(o => { if (o.isMesh && !o.userData.hawaHeroPart) o.material = gm; });     /* الإيد كلها قفاز */
       }

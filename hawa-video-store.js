@@ -112,6 +112,11 @@
       if (!kn.has(name)) continue; // مجلد الجلسة ما قرأتهوش ولا كتبته → ما نمسحوش
       if (cache.get(name) === DELETED_MARK) continue;
       if (!(await isOurs(ent))) continue; // ملف تالف أو مجلد مش بتاعنا → ما نلمسوش
+      // أمان: نسخة من المشروع في _trash قبل المسح — لو النسخة ما اتعملتش ما نمسحش
+      try {
+        const trash = await top.getDirectoryHandle('_trash', { create: true });
+        await writeText(trash, name + ' ' + Date.now() + '.json', await readText(ent, FILE_NAME));
+      } catch (e) { console.warn('video trash', e); continue; }
       try { await top.removeEntry(name, { recursive: true }); } catch (_) {}
       // لو المجلد لسه موجود (الجهاز ما بيمسحش مجلدات) نعلّم الملف إنه محذوف عشان ما يرجعش
       if (await isOurs(ent)) {

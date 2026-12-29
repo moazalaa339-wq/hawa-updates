@@ -74,13 +74,31 @@
   async function writeText(uri, path, content) {
     var plugin = getHawaDir();
     if (!plugin || typeof plugin.writeText !== 'function') throw new Error('writeText غير متاح — أعد بناء الـ APK');
-    return await plugin.writeText({ uri: uri, path: path, content: content == null ? '' : String(content) });
+    return await writeInChunks(plugin, 'writeText', 'content', uri, path, content == null ? '' : String(content));
   }
 
   async function writeBase64(uri, path, data) {
     var plugin = getHawaDir();
     if (!plugin || typeof plugin.writeBase64 !== 'function') throw new Error('writeBase64 غير متاح — أعد بناء الـ APK');
-    return await plugin.writeBase64({ uri: uri, path: path, data: data });
+    return await writeInChunks(plugin, 'writeBase64', 'data', uri, path, String(data || ''));
+  }
+
+  /* الملف الكبير بيتبعت على دفعات: إرساله مرة واحدة عبر الجسر كان بيخلّص ذاكرة التطبيق.
+     الحجم من مضاعفات 4 عشان كل دفعة base64 تتفك لوحدها. */
+  var WRITE_CHUNK = 1048576;
+  async function writeInChunks(plugin, method, field, uri, path, text) {
+    var res, off = 0;
+    do {
+      var end = Math.min(text.length, off + WRITE_CHUNK);
+      var c = text.charCodeAt(end - 1);
+      if (end < text.length && c >= 0xD800 && c <= 0xDBFF) end--;
+      var args = { uri: uri, path: path, append: off > 0 };
+      args[field] = text.slice(off, end);
+      res = await plugin[method](args);
+      if (off > 0 && !(res && res.appended)) throw new Error('الملف الكبير محتاج APK جديد');
+      off = end;
+    } while (off < text.length);
+    return res;
   }
 
   async function readText(uri, path) {
@@ -155,7 +173,7 @@
     var gname = safeName((gameMeta && gameMeta.name) || (gameData && gameData.name) || 'game');
     var base = net + '/' + gname;
     await ensureDirs(uri, [net, base, base + '/progress']);
-    var json = typeof gameData === 'string' ? gameData : JSON.stringify(gameData, null, 2);
+    var json = typeof gameData === 'string' ? gameData : JSON.stringify(gameData);
     await writeText(uri, base + '/game.json', json);
     await writeText(uri, base + '/meta.json', JSON.stringify({
       id: gameMeta && gameMeta.id,

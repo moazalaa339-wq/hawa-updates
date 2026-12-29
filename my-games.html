@@ -8,6 +8,7 @@
 <script src="jszip.min.js"></script>
 <script src="hawa-fx.js"></script>
 <script src="hawa-dir.js"></script>
+<script src="hawa-lib-add.js"></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800;900&display=swap');
 *{box-sizing:border-box;margin:0;padding:0}
@@ -433,104 +434,9 @@ input[type=file]{display:none}
 (function(){
 
   /* ===== مكتبة موبايل (localStorage) عند غياب Electron ===== */
-  var MobLib = {
-    STORES_KEY: 'hawa_lib_stores',
-    ACTIVE: 'hawa_lib_store_active',
-    loadStores: function(){
-      try {
-        var a = JSON.parse(localStorage.getItem(this.STORES_KEY)||'[]');
-        if (Array.isArray(a) && a.length) return a;
-      } catch(_){}
-      var def=[{id:'default',name:'التخزين الافتراضي',kind:'local'}];
-      this.saveStores(def); return def;
-    },
-    saveStores: function(a){ try{ localStorage.setItem(this.STORES_KEY, JSON.stringify(a)); }catch(_){} },
-    active: function(){ try{ return localStorage.getItem(this.ACTIVE)||'default'; }catch(_){ return 'default'; } },
-    setActive: function(id){ try{ localStorage.setItem(this.ACTIVE, id); }catch(_){} },
-    gamesKey: function(sid){ return 'hawa_lib_games_'+sid; },
-    dataKey: function(sid,gid){ return 'hawa_lib_game_'+sid+'_'+gid; },
-    list: function(){
-      var sid=this.active();
-      try { return JSON.parse(localStorage.getItem(this.gamesKey(sid))||'[]')||[]; } catch(_){ return []; }
-    },
-    saveList: function(arr){
-      var sid=this.active();
-      try { localStorage.setItem(this.gamesKey(sid), JSON.stringify(arr)); } catch(e){ throw e; }
-    },
-    getGame: function(gid){
-      var sid=this.active();
-      try { return JSON.parse(localStorage.getItem(this.dataKey(sid,gid))||'null'); } catch(_){ return null; }
-    },
-    putGame: function(meta, data){
-      var sid=this.active();
-      var arr=this.list().filter(function(g){ return g.id!==meta.id; });
-      arr.unshift(meta);
-      this.saveList(arr);
-      try { localStorage.setItem(this.dataKey(sid,meta.id), JSON.stringify(data)); } catch(e){ throw e; }
-    },
-    delGame: function(gid){
-      var sid=this.active();
-      this.saveList(this.list().filter(function(g){ return g.id!==gid; }));
-      try { localStorage.removeItem(this.dataKey(sid,gid)); } catch(_){}
-    },
-    isMobileMode: function(){
-      return !(window.hawaDesktop && window.hawaDesktop.libraryList);
-    },
-    pickStoreUI: async function(){
-      var self = this;
-      if (window.HawaDeviceFS && HawaDeviceFS.pickDirectory) {
-        try {
-          var r = await HawaDeviceFS.pickDirectory();
-          if (!r) return null;
-          var stores = self.loadStores();
-          // أعد استخدام نفس الـ URI لو موجود
-          var existing = stores.find(function(s){ return s.uri && r.uri && s.uri === r.uri; });
-          var entry;
-          if (existing) {
-            entry = existing;
-            self.setActive(existing.id);
-          } else {
-            var id = 'dir_' + Date.now().toString(36);
-            entry = { id: id, name: '📁 ' + (r.name || r.path || 'مجلد'), kind: r.kind || 'device', path: r.path || r.name, uri: r.uri || null };
-            stores.push(entry);
-            self.saveStores(stores);
-            self.setActive(id);
-          }
-          // أنشئ offline / online فور اختيار التخزين
-          if (entry.uri && HawaDeviceFS.ensureGamesLibraryStructure) {
-            try {
-              await HawaDeviceFS.ensureGamesLibraryStructure(entry.uri);
-              try { setMsg('تم تجهيز مجلدات offline و online في «' + (r.name||'') + '»', true); } catch(_){}
-            } catch (ex) {
-              console.warn(ex);
-              try { setMsg('تم اختيار المجلد لكن فشل إنشاء المجلدات: ' + (ex.message||ex), false); } catch(_){}
-            }
-          }
-          return entry;
-        } catch (e) {
-          console.warn(e);
-          var msg = String((e && e.message) || e || '');
-          if (/cancel/i.test(msg)) return null;
-          try { setMsg(msg || 'فشل اختيار المجلد — ابنِ APK جديد بعد تحديث HawaDir', false); } catch(_){}
-          return null;
-        }
-      }
-      try {
-        setMsg('اختيار المجلد غير مفعّل. امسح التطبيق وثبّت APK جديد من build-android.bat', false);
-      } catch(_){}
-      return null;
-    },
-    activeEntry: function(){
-      var id = this.active();
-      return this.loadStores().find(function(s){ return s.id === id; }) || null;
-    },
-    hasDeviceStore: function(){
-      var e = this.activeEntry();
-      return !!(e && e.uri);
-    }
-
-  };
-
+  /* مكتبة الموبايل وإضافة اللعبة في hawa-lib-add.js (مشتركة مع «تحويل إلى لعبة») */
+  var MobLib = HawaLib.MobLib;
+  HawaLib.onMsg = function(t, ok){ setMsg(t, ok); };
 
   var api = window.hawaDesktop;
   var msg = document.getElementById('msg');
@@ -762,22 +668,7 @@ input[type=file]{display:none}
     } catch (e) { console.warn('thumb', e); }
     return shrinkDataUrl(t, 640, 0.8);
   }
-  function metaExtras(data, thumb){
-    return {
-      thumbnail: thumb || '',
-      authorName: (data && data.authorName && String(data.authorName).trim()) || '',
-      progressEnabled: (data && typeof data.progressEnabled === 'boolean') ? !!data.progressEnabled : !!(data && data.progressScripts && data.progressScripts.length)
-    };
-  }
-
-  function detectPlayNet(data){
-    if(!data||typeof data!=='object') return 'offline';
-    if(data.playNet==='online'||data.playNet==='offline') return data.playNet;
-    if(data.meta&&(data.meta.playNet==='online'||data.meta.playNet==='offline')) return data.meta.playNet;
-    if((data.onlineSpawns||[]).length>0) return 'online';
-    if((data.objs||[]).some(function(o){ return o&&o.type==='online_spawn'; })) return 'online';
-    return 'offline';
-  }
+  var metaExtras = HawaLib.metaExtras, detectPlayNet = HawaLib.detectPlayNet;
 
   async function refreshFolder(){
     if(!api||!api.libraryGetRoot) return;
@@ -831,7 +722,7 @@ input[type=file]{display:none}
     try {
       // انتظر hawaDesktop لو لسه بيتحمّل
       var tries = 0;
-      while ((!api || !api.libraryList) && tries < 40) {
+      while ((!api || !api.libraryList) && !window.Capacitor && tries < 40) {
         await new Promise(function(r){ setTimeout(r, 120); });
         api = window.hawaDesktop || (window.parent && window.parent.hawaDesktop) || null;
         tries++;
@@ -1107,18 +998,17 @@ input[type=file]{display:none}
             } catch (e) {}
           }
           if (!api || !api.libraryPlay) {
-            var gdata = MobLib.getGame(id);
-            if (!gdata) {
-              // جرّب التحميل من مجلد الجهاز
-              try {
-                var st2 = MobLib.activeEntry && MobLib.activeEntry();
-                var gmeta = games.find(function(x){ return x.id === id; });
-                if (st2 && st2.uri && gmeta && window.HawaDeviceFS && HawaDeviceFS.loadGameFromLibrary) {
-                  gdata = await HawaDeviceFS.loadGameFromLibrary(st2.uri, gmeta.playNet||'offline', gmeta.folderName || gmeta.name);
-                  if (gdata) MobLib.putGame({ id: id, name: gmeta.name, playNet: gmeta.playNet||'offline', updatedAt: Date.now() }, gdata);
-                }
-              } catch (le) { console.warn(le); }
-            }
+            // الملف اللي في مجلد الموبايل أولاً. النسخة الداخلية بس للعبة اللي ما اتكتبتش في مجلد
+            var gdata = null;
+            try {
+              var st2 = MobLib.activeEntry && MobLib.activeEntry();
+              var gmeta = games.find(function(x){ return x.id === id; });
+              if (st2 && st2.uri && gmeta && window.HawaDeviceFS && HawaDeviceFS.loadGameFromLibrary) {
+                gdata = await HawaDeviceFS.loadGameFromLibrary(st2.uri, gmeta.playNet||'offline', gmeta.folderName || gmeta.name);
+                if (gdata) MobLib.dropData(id);   // نسخة قديمة مكررة من إصدار سابق
+              }
+            } catch (le) { console.warn(le); }
+            if (!gdata) gdata = MobLib.getGame(id);
             if (!gdata) { setMsg('اللعبة غير موجودة في التخزين', false); return; }
             // موبايل: التقدم اللي اختاره اللاعب (تلقائي/يدوي) بيتقري من فولدر اللعبة ويتسلّم لصفحة اللعب عبر hawa_lib_progress
             var chosenProgRaw = '';
@@ -1421,7 +1311,14 @@ input[type=file]{display:none}
         try {
           MobLib.setActive(fromId);
           var data = MobLib.getGame(meta.id);
-          if (!data) { continue; }
+          if (!data) {
+            // لعبة ملفها في المجلد واتنقلت خلاص: نشيل كارتها من القائمة القديمة
+            if (fromUri && meta.folderName) {
+              var left = await HawaDeviceFS.exists(fromUri, (meta.relPath || ((meta.playNet === 'online' ? 'online/' : 'offline/') + meta.folderName)) + '/game.json');
+              if (!(left && left.exists)) MobLib.delGame(meta.id);
+            }
+            continue;
+          }
           await HawaDeviceFS.saveGameToLibrary(to.uri, Object.assign({}, meta, { updatedAt: Date.now() }), data);
           MobLib.setActive(fromId);
           MobLib.delGame(meta.id);
@@ -1469,60 +1366,9 @@ input[type=file]{display:none}
       var thumbMob = await extractThumb(data, z);
       if (thumbMob && !(typeof data.thumbnail === 'string' && data.thumbnail.indexOf('data:image') === 0)) data.thumbnail = thumbMob;
       var extras = metaExtras(data, thumbMob);
-      if (!api || !api.libraryImport) {
-        // لو مكان تخزين قائمة الألعاب محدد مسبقاً — لا نسأل تاني
-        var store = MobLib.activeEntry && MobLib.activeEntry();
-        if (!store || !store.uri) {
-          // مفيش تخزين جهاز — اطلب مرة واحدة فقط
-          var s = await MobLib.pickStoreUI();
-          if (!s || !s.uri) {
-            // fallback محلي بدون مجلد جهاز
-            var gid0 = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
-            MobLib.putGame(Object.assign({ id: gid0, name: name, playNet: playNet, description: data.description||'', updatedAt: Date.now() }, extras), data);
-            setMsg('تم حفظ «'+name+'» محلياً (حدّد مكان التخزين لحفظه في مجلد)', true);
-            await refreshList({forceMsg:true});
-            return;
-          }
-          store = s;
-        }
-        var gid = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
-        var meta = Object.assign({ id: gid, name: name, playNet: playNet, description: data.description||'', updatedAt: Date.now() }, extras);
-        // فهرس محلي للعرض السريع
-        // كتابة فعلية أولاً: offline|online/اسم/game.json + progress/
-        var folderName = null;
-        if (store.uri && window.HawaDeviceFS && HawaDeviceFS.saveGameToLibrary) {
-          try {
-            // تأكيد وجود offline و online
-            if (HawaDeviceFS.ensureGamesLibraryStructure) {
-              await HawaDeviceFS.ensureGamesLibraryStructure(store.uri);
-            }
-            var wr = await HawaDeviceFS.saveGameToLibrary(store.uri, meta, data);
-            folderName = (wr && wr.name) || name;
-            meta.folderName = folderName;
-            meta.relPath = (wr && wr.path) || ((playNet==='online'?'online':'offline') + '/' + folderName);
-            MobLib.putGame(meta, data);
-            setMsg('تم رفع «'+name+'» في '+(wr && wr.path ? wr.path : (playNet==='online'?'online/'+folderName:'offline/'+folderName)), true);
-          } catch (werr) {
-            console.warn(werr);
-            MobLib.putGame(meta, data);
-            setMsg('اتحفظت محلياً لكن فشل الكتابة في المجلد: '+(werr.message||werr), false);
-          }
-        } else {
-          MobLib.putGame(meta, data);
-          setMsg('تم رفع «'+name+'» ('+(playNet==='online'?'أونلاين':'أوفلاين')+') — حدّد مكان تخزين لقائمة الألعاب للحفظ في offline/online', true);
-        }
-        await refreshList({forceMsg:true});
-        return;
-      }
-      var r = await api.libraryImport({
-        name: name,
-        playNet: playNet,
-        gameJson: data,
-        fileName: f.name
-      });
-      if(!r||!r.ok) throw new Error((r&&r.error)||'فشل الحفظ');
-      setMsg('تم رفع «'+name+'» ('+(playNet==='online'?'أونلاين':'أوفلاين')+')', true);
-      await refreshList();
+      var res = await HawaLib.addGame(data, { name: name, playNet: playNet, extras: extras, fileName: f.name });
+      setMsg(res.message, res.ok);
+      await refreshList(api && api.libraryImport ? undefined : {forceMsg:true});
     }catch(err){
       setMsg(String(err.message||err), false);
     }

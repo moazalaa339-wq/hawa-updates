@@ -119,7 +119,19 @@ if (!sdk) fail('Android SDK مش لاقيه. ثبّت Android Studio (هو بي�
 console.log('Android SDK: ' + sdk);
 
 /* 3) ملفات الويب */
+/* رقم الإصدار + ملفات التعرف على الكاميرا (MediaPipe): من غيرهم الـ APK المحلي كان بيطلع ناقص التتبع */
+run('node', ['gen-version.js']);
+run('node', ['get-motion-models.js']);
+run('node', ['get-speech-models.js']);
 run('node', [path.join('android-build', 'android-prepare.js')]);
+for (const f of ['hands/hands.js', 'hands/hand_landmark_full.tflite', 'hands/hands_solution_simd_wasm_bin.wasm', 'hands/hands_solution_packed_assets.data',
+  'pose/pose.js', 'pose/pose_landmark_full.tflite', 'pose/pose_solution_simd_wasm_bin.wasm', 'pose/pose_solution_packed_assets.data']) {
+  if (!fs.existsSync(path.join(ROOT, 'www', 'vendor', 'mediapipe', f))) fail('ملف التعرف ناقص من الـ APK: vendor/mediapipe/' + f);
+}
+
+for (const f of ['speech.json', 'lib/transformers.min.js', 'lib/ort-wasm-simd-threaded.jsep.wasm']) {
+  if (!fs.existsSync(path.join(ROOT, 'www', 'vendor', 'speech', f))) fail('ملف التعرف على الكلام ناقص من الـ APK: vendor/speech/' + f);
+}
 
 /* 4) مشروع أندرويد */
 const androidDir = path.join(ROOT, 'android');
@@ -542,6 +554,11 @@ try {
       const cur = fs.readFileSync(mainPath2, 'utf8');
       const pkg = (/package\s+([\w.]+);/.exec(cur) || [null, 'com.hawa.engine'])[1];
       fs.writeFileSync(mainPath2, fs.readFileSync(tpl, 'utf8').replace(/__PKG__/g, pkg));
+      const kvSrc = fs.readFileSync(path.join(ROOT, 'native-android', 'HawaKv.java'), 'utf8');
+      fs.writeFileSync(path.join(path.dirname(mainPath2), 'HawaKv.java'), kvSrc.replace(/__PKG__/g, pkg));
+      /* ذاكرة أكبر للتطبيق: الألعاب والمشاريع الكبيرة بتتقرا كاملة في الذاكرة */
+      let mf = fs.readFileSync(manifest, 'utf8');
+      if (!mf.includes('android:largeHeap')) fs.writeFileSync(manifest, mf.replace('<application', '<application\n        android:largeHeap="true"'));
       console.log('[mobile] MainActivity.java (edge-to-edge + HawaNative)');
     } else {
       console.warn('[mobile] MainActivity أو القالب غير موجود — تخطّيت');

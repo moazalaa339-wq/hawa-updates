@@ -296,6 +296,37 @@ input[type=file]{display:none}
   };
   document.getElementById('btnNew').onclick = function(){ pendingImport = null; openCreate('new'); };
   document.getElementById('btnImport').onclick = function(){ document.getElementById('fileImport').click(); };
+  /* ZIP «تحميل المشروع» = نفس بنية مجلد المشروع: الملفات في media/ ومشاريع الفيديو في مجلدها،
+     وملف hawa-project.json فيه فهرس بس (mediaIndex). من غير الخطوة دي المشروع كان بيترفع من غير صور ولا أصوات. */
+  async function restoreFolderZip(zip, data){
+    var hp = Object.keys(zip.files).filter(function(n){ return !zip.files[n].dir && /(^|\/)hawa-project\.json$/i.test(n) && n.indexOf('__MACOSX') < 0; })
+      .sort(function(a, b){ return a.split('/').length - b.split('/').length; })[0];
+    if (!hp || !data) return;
+    var prefix = hp.slice(0, hp.length - 'hawa-project.json'.length);
+    var index = data.mediaIndex || {};
+    data.media = data.media || {};
+    var missing = [];
+    var ids = Object.keys(index);
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i], m = index[id];
+      if (!m || (data.media[id] && data.media[id].data)) continue;
+      var entry = m.file && zip.file(prefix + m.file);
+      if (!entry) { missing.push(m.name || id); continue; }
+      var mime = m.mime || 'application/octet-stream';
+      var b64 = await entry.async('base64');
+      data.media[id] = { name: m.name || id, mime: mime, folder: m.folder || null,
+        size: Math.floor(b64.length * 3 / 4), data: 'data:' + mime + ';base64,' + b64 };
+    }
+    var videos = [];
+    var vids = Object.keys(zip.files).filter(function(n){ return n.indexOf(prefix + 'hawa video projects/') === 0 && /\/video-project\.json$/.test(n); });
+    for (var v = 0; v < vids.length; v++) {
+      var j = JSON.parse(await zip.file(vids[v]).async('string'));
+      if (j && !j.deleted && j.project) videos.push(j.project);
+    }
+    if (videos.length) data.videoProjects = videos;
+    data.format = 'hawa-project-v3';
+    if (missing.length) console.warn('ملفات ناقصة من الـ ZIP', missing);
+  }
   document.getElementById('fileImport').onchange = async function(){
     var f = this.files && this.files[0]; this.value = '';
     if (!f) return;
@@ -311,6 +342,7 @@ input[type=file]{display:none}
         }
         if (!file) { setMsg('لا يوجد JSON داخل الـ ZIP', false); return; }
         data = JSON.parse(await file.async('text'));
+        await restoreFolderZip(zip, data);
       } else { setMsg('JSZip غير متاح', false); return; }
       if (data && data.name) name = data.name;
       pendingImport = { name: name, data: data };
@@ -371,6 +403,7 @@ input[type=file]{display:none}
     var id = uid();
     var payload = pendingImport && pendingImport.data ? pendingImport.data : emptyProject(name);
     payload.name = name;
+    payload.projName = name;
     var arrN = loadIndex(storeId);
     arrN.push({ id: id, name: name, createdAt: Date.now(), updatedAt: Date.now() });
     saveIndex(storeId, arrN);

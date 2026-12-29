@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>motion solver hands</title></head>
+<body>
+<!-- v2.89.96: معزول في iframe خاص عشان مكتبات MediaPipe مش بتشتغل مع بعض في نفس الصفحة -->
+<script src="vendor/mediapipe/hands/hands.js" onerror="parent.postMessage({k:'error',kind:'hands',msg:'ملفات التعرف ناقصة (vendor/mediapipe/hands) — شغّل: node get-motion-models.js'},'*')"></script>
+<script>
+(function () {
+  if (typeof Hands === 'undefined') return;   // الملف ناقص — الخطأ اتبعت من onerror فوق
+  var solver = new Hands({ locateFile: function (f) { return 'vendor/mediapipe/hands/' + f; } });
+  var cx = Number(new URLSearchParams(location.search).get('c'));
+  solver.setOptions({ modelComplexity: cx === 0 ? 0 : 1, maxNumHands: 2, minDetectionConfidence: 0.5, minTrackingConfidence: 0.25, selfieMode: true });
+  solver.onResults(function (r) {
+    parent.postMessage({ k: 'res', kind: 'hands', r: { multiHandLandmarks: r.multiHandLandmarks, multiHandedness: r.multiHandedness, multiHandWorldLandmarks: r.multiHandWorldLandmarks } }, '*');
+  });
+  var ready = solver.initialize ? solver.initialize() : Promise.resolve();
+  Promise.resolve(ready).then(function () {
+    parent.postMessage({ k: 'ready', kind: 'hands' }, '*');
+  }).catch(function (e) {
+    parent.postMessage({ k: 'error', kind: 'hands', msg: String((e && e.message) || e) }, '*');
+  });
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (d && d.k === 'opt') { try { solver.setOptions({ modelComplexity: d.complexity ? 1 : 0 }); } catch (_) {} return; }
+    if (!d || d.k !== 'frame') return;
+    var bmp = d.bmp;
+    Promise.resolve().then(function () { return solver.send({ image: bmp }); })
+      .catch(function (err) { parent.postMessage({ k: 'error', kind: 'hands', msg: String((err && err.message) || err) }, '*'); })
+      .then(function () {
+        try { bmp.close(); } catch (_) {}
+        parent.postMessage({ k: 'done', kind: 'hands', id: d.id }, '*');
+      });
+  });
+})();
+</script>
+</body></html>

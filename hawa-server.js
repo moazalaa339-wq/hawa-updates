@@ -341,11 +341,16 @@ function createHawaServer(opts) {
       const peerId = d.peerId || ('g-' + randCode(8));
       const room = rooms.get(code);
       if (!room) return sendJson(res, { ok: false, error: 'الكود غلط أو الرووم اتقفلت' }, 404);
-      const existing = room.players.find((pl) => pl.id === peerId || (!pl.host && pl.name === playerName));
+      // نفس الاسم بيرجع لنفس السلوت بس لو صاحبه القديم اختفى (كان لاعبين باسم «لاعب» بيبقوا واحد)
+      const nowS = Date.now() / 1000;
+      const existing = room.players.find((pl) => pl.id === peerId) ||
+        room.players.find((pl) => !pl.host && pl.name === playerName && (room.started || nowS - (pl.seen || 0) > 6));
       let slot;
       if (existing) {
         existing.id = peerId;
         existing.name = playerName;
+        existing.ready = false;
+        existing.seen = nowS;
         slot = existing.slot;
       } else {
         const used = new Set(room.players.map((x) => x.slot));
@@ -353,12 +358,21 @@ function createHawaServer(opts) {
         const cap = room.max || 4;
         for (let i = 1; i <= cap; i++) { if (!used.has(i)) { slot = i; break; } }
         if (!slot) return sendJson(res, { ok: false, error: 'الرووم ممتلئة (' + cap + ' لاعبين)' }, 400);
-        room.players.push({ id: peerId, name: playerName, slot, host: false });
+        room.players.push({ id: peerId, name: playerName, slot, host: false, seen: nowS });
       }
       return sendJson(res, {
         ok: true, code, peerId, slot, players: room.players.slice(),
         roomName: room.name, hostId: room.host
       });
+    }
+
+    if (method === 'POST' && p === '/api/lan/ready') {
+      const d = await readJson(req);
+      const room = rooms.get(String(d.code || '').trim().toUpperCase());
+      const pl = room && room.players.find((x) => x.id === d.peerId && !x.host);
+      if (!pl) return sendJson(res, { ok: false, error: 'اللاعب مش في الرووم' }, 404);
+      pl.ready = !!d.ready;
+      return sendJson(res, { ok: true });
     }
 
     /* قائمة الرومات المتاحة على هذا الـ IP (بدون أي كود يظهر للمستخدم) */
@@ -460,6 +474,8 @@ function createHawaServer(opts) {
       const room = rooms.get(code);
       if (!room) return sendJson(res, { ok: false, signals: [], players: [], gone: true, locked: true, reason: 'تم إلغاء الرووم' }, 200);
       room.lastSeen = Date.now() / 1000;   // v220: أي لاعب بيسأل = الرووم نشطة
+      const me = room.players.find((x) => x.id === peer);
+      if (me) me.seen = Date.now() / 1000;
       const out = room.signals.filter((s) =>
         s.ts > after && (s.to == null || s.to === '*' || s.to === peer));
       let kicked = false, reason = '';
@@ -469,7 +485,7 @@ function createHawaServer(opts) {
       }
       const hostSlot = (room.players.find((x) => x.id === room.host) || {}).slot;
       return sendJson(res, {
-        ok: true, signals: out, players: room.players.slice(),
+        ok: true, signals: out, players: room.players.map(({ seen, ...x }) => x),
         started: !!room.started,
         locked: !!room.locked,
         gone: false,
@@ -617,6 +633,10 @@ function createHawaServer(opts) {
       if ('points' in v) p.points = String(v.points || '').replace(/[^0-9.,;\-]/g, '').slice(0, 2000);
       if ('opacity' in v) { const n = Number(v.opacity); if (Number.isFinite(n)) p.opacity = vrClamp(n, 0.1, 1); }
       if ('svg' in v) p.svg = vrCleanSvg(v.svg);
+      if ('knobSvg' in v) p.knobSvg = vrCleanSvg(v.knobSvg);
+      if ('ks' in v) { const n = Number(v.ks); if (Number.isFinite(n)) p.ks = vrClamp(n, 5, 300); }
+      if ('nofill' in v) p.nofill = !!v.nofill;
+      if ('thumb' in v) p.thumb = !!v.thumb;
       out[String(k).slice(0, 40)] = p;
     }
     return out;
@@ -657,6 +677,10 @@ function createHawaServer(opts) {
         points: String(it.points || '').replace(/[^0-9.,;\-]/g, '').slice(0, 2000),
         opacity: num(it.opacity, 0.1, 1, 1),
         svg: vrCleanSvg(it.svg),
+        knobSvg: vrCleanSvg(it.knobSvg),
+        ks: num(it.ks, 5, 300, 0),
+        nofill: !!it.nofill,
+        thumb: !!it.thumb,
         type: kind,
         dir: it.dir === 'v' ? 'v' : 'h'
       });
@@ -921,6 +945,8 @@ function createHawaServer(opts) {
         ? require('path').join(process.env.SystemRoot, 'System32', 'netsh.exe')
         : 'netsh';
       const rules = [
+        // اتصال اللعب (WebRTC) بيستخدم بورتات UDP عشوائية → لازم قاعدة للبرنامج نفسه
+        ['advfirewall', 'firewall', 'add', 'rule', 'name=Hawa Engine App', 'dir=in', 'action=allow', 'program=' + process.execPath, 'profile=any'],
         ['advfirewall', 'firewall', 'add', 'rule', 'name=Hawa Engine TCP', 'dir=in', 'action=allow', 'protocol=TCP', 'localport=' + String(port), 'profile=any'],
         ['advfirewall', 'firewall', 'add', 'rule', 'name=Hawa Engine UDP Beacon', 'dir=in', 'action=allow', 'protocol=UDP', 'localport=41234', 'profile=any'],
         ['advfirewall', 'firewall', 'add', 'rule', 'name=Hawa Engine TCP Range', 'dir=in', 'action=allow', 'protocol=TCP', 'localport=8765-8844', 'profile=any']

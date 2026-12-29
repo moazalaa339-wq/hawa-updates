@@ -9,11 +9,11 @@ const ROOT = __dirname;
 /* ملفات لازم تكون موجودة عشان المحرك يشتغل كامل (شاشة اختيار الوضع، البناء، التشغيل، المتجر، VBC) */
 const REQUIRED = [
   'main.js', 'hawa-server.js', 'preload.js', 'preload-exit.js', 'exit-confirm.html',
-  'index.html', 'mode-select.html', 'splash.html', 'my-games.html', 'projects.html', 'store.html',
-  'build.html', 'play.html', 'game.html', 'play-mode.html',
+  'index.html', 'mode-select.html', 'splash.html', 'my-games.html', 'hawa-lib-add.js', 'projects.html', 'store.html',
+  'build.html', 'hawa-online-test.js', 'hawa-online-test-frame.js', 'play.html', 'game.html', 'play-mode.html',
   'engine.js', 'play-runtime.js', 'style.css', 'three.min.js', 'peerjs.min.js', 'jszip.min.js', 'hawa-doc-readers.js', 'hawa-doc-viewer.js', 'hawa-pdf.min.js', 'hawa-pdf.worker.min.js', 'hawa-mammoth.min.js',
-  'hawa-dir.js', 'hawa-fx.js', 'hawa-theme.css', 'hawa-vr-bridge.js', 'hawa-vr-editor.js',
-  'vr-controller.html', 'vr-shapes.js', 'version.js',
+  'hawa-dir.js', 'hawa-advanced.js', 'hawa-fx.js', 'hawa-theme.css', 'hawa-vr-bridge.js', 'hawa-vr-editor.js',
+  'vr-controller.html', 'vr-shapes.js', 'version.js', 'hawa-motion.js', 'get-motion-models.js', 'hawa-speech.js', 'get-speech-models.js',
   'favicon.ico', 'favicon.png', 'logo.png'
 ];
 
@@ -65,4 +65,27 @@ if (problems.length) {
   process.exit(1);
 }
 for (const w of warnings) console.warn('[verify-build] ⚠ ' + w);
-console.log('[verify-build] ✔ كل ملفات المحرك موجودة (' + REQUIRED.length + ' ملف أساسي + موديلات الإيد)');
+/* v2.89.96: أدوات الكاميرا (إيد + جسم) لازم تكون جوه البيلد — لو ناقصة بنوقف البيلد */
+const MOTION_REQUIRED = [
+  'vendor/mediapipe/hands/hands.js', 'vendor/mediapipe/hands/hand_landmark_full.tflite',
+  'vendor/mediapipe/hands/hands_solution_simd_wasm_bin.wasm', 'vendor/mediapipe/hands/hands_solution_packed_assets.data',
+  'vendor/mediapipe/pose/pose.js', 'vendor/mediapipe/pose/pose_landmark_full.tflite',
+  'vendor/mediapipe/pose/pose_solution_simd_wasm_bin.wasm', 'vendor/mediapipe/pose/pose_solution_packed_assets.data',
+  'motion-solver-hands.html', 'motion-solver-pose.html'
+];
+const motionMissing = MOTION_REQUIRED.filter(f => !exists(f));
+if (motionMissing.length) {
+  console.error('\n[verify-build] ❌ أدوات الكاميرا (إيد/جسم) مش موجودة — شغّل: node get-motion-models.js');
+  for (const f of motionMissing) console.error('   - ' + f);
+  process.exit(1);
+}
+/* v2.89.174: ملفات التعرف على الكلام (Whisper + المكتبة) لازم تكون جوه البيلد عشان الأوامر الصوتية تشتغل أوفلاين */
+const SPEECH_REQUIRED = ['vendor/speech/speech.json', 'vendor/speech/lib/transformers.min.js',
+  'vendor/speech/lib/ort-wasm-simd-threaded.jsep.mjs', 'vendor/speech/lib/ort-wasm-simd-threaded.jsep.wasm'];
+const speechMissing = SPEECH_REQUIRED.filter(f => !exists(f));
+if (speechMissing.length) {
+  console.error('\n[verify-build] ❌ ملفات التعرف على الكلام مش موجودة — شغّل: node get-speech-models.js');
+  for (const f of speechMissing) console.error('   - ' + f);
+  process.exit(1);
+}
+console.log('[verify-build] ✔ كل ملفات المحرك موجودة (' + REQUIRED.length + ' ملف أساسي + أدوات الكاميرا)');

@@ -278,7 +278,7 @@ const HAWA_CHARACTER = {
     const scene = new T.Scene();
     const camera = new T.PerspectiveCamera(35, 1, 0.05, 200);
     scene.add(new T.HemisphereLight(0xfff1dc, 0x241c36, 1.0));
-    const key = new T.DirectionalLight(0xfff0d0, 1.25); key.position.set(3, 6, 4); key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
+    const key = new T.DirectionalLight(0xfff0d0, 1.25); key.position.set(3, 6, 4); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.025;
     key.shadow.camera.left = -4; key.shadow.camera.right = 4; key.shadow.camera.top = 4; key.shadow.camera.bottom = -4; scene.add(key);
     const fill = new T.DirectionalLight(0xa78bfa, 0.45); fill.position.set(-4, 2, -3); scene.add(fill);
     const plat = new T.Group();

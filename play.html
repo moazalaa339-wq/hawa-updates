@@ -2,6 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
+<script src="hawa-online-test-frame.js"></script>
 <script>
 // أول سطر: وضع لعب فقط — يمنع رسم واجهة البناء نهائيًا
 window.HAWA_PLAY_ONLY = true;
@@ -276,10 +277,9 @@ body.hawa-play-ready #hawaBootLoad{opacity:0;pointer-events:none;transition:opac
           <button data-g="move" class="on" title="نقل (W)"><span class="ico" data-ic="move"></span><i>نقل</i></button>
           <button data-g="rotate" title="تدوير (E)"><span class="ico" data-ic="rotate"></span><i>تدوير</i></button>
           <button data-g="scale" title="حجم (R)"><span class="ico" data-ic="scale"></span><i>حجم</i></button>
+          <button type="button" id="gUni" title="الحجم الكلي"><span class="ico" data-ic="scale"></span><i>الحجم الكلي</i></button>
         </div>
         <div class="gseg">
-          <button id="gUp" data-a="up" title="طلوع: يرفعه خطوة الشبكة"><span class="ico" data-ic="up"></span><i>طلوع</i></button>
-          <button id="gDown" data-a="down" title="نزول: يهبط لحد أول سطح تحته"><span class="ico" data-ic="down"></span><i>نزول</i></button>
           <button id="gFly" data-a="fly" title="طيران: 3 وحدات فوق السطح"><span class="ico" data-ic="fly"></span><i>طيران</i></button>
           <button id="gVis" data-a="vis" title="إظهار/إخفاء في الاختبار (H)"><span class="ico" data-ic="eye"></span><i id="gVisT">إخفاء</i></button>
         </div>
@@ -452,6 +452,10 @@ body.hawa-play-ready #hawaBootLoad{opacity:0;pointer-events:none;transition:opac
 <script src="hawa-dir.js"></script>
 <script src="hawa-doc-readers.js"></script>
 <script src="hawa-doc-viewer.js"></script>
+<script src="hawa-motion.js"></script>
+<script src="hawa-advanced.js"></script>
+<script src="hawa-groups.js"></script>
+<script src="hawa-speech.js"></script>
 <script src="engine.js"></script>
 <script src="hawa-vr-bridge.js"></script>
 <script src="vr-shapes.js"></script>

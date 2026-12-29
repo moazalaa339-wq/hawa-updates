@@ -266,22 +266,27 @@ function displayNameFromZip(fileName) {
     .trim() || 'لعبة';
 }
 
-/* أداء وفريمات أعلى */
-[
-  'ignore-gpu-blocklist',
-  'enable-gpu-rasterization',
-  'enable-zero-copy',
-  'enable-native-gpu-memory-buffers',
-  'force_high_performance_gpu',
-  'disable-renderer-backgrounding',
-  'disable-background-timer-throttling',
-  'disable-backgrounding-occluded-windows',
-  'disable-ipc-flooding-protection'
-].forEach((s) => app.commandLine.appendSwitch(s));
+/* v2.89.167: اتشالت كل الإعدادات اللي بتجبر كارت الشاشة (ignore-gpu-blocklist, gpu-rasterization,
+   CanvasOopRasterization, use-angle...) — كانت مشتبه فيها في كراش 0xC0000005. Chromium بيختار بنفسه.
+   وضع من غير كارت الشاشة: لو وقع مرتين في آخر 24 ساعة، أو بالتشغيل بـ --hawa-safe */
+function hawaNeedsSafeMode() {
+  if (process.argv.includes('--hawa-safe')) return true;
+  try {
+    const log = require('fs').readFileSync(require('path').join(app.getPath('userData'), 'hawa-crash.log'), 'utf8');
+    const day = Date.now() - 24 * 3600 * 1000;
+    return log.split('\n').filter((l) => /v169 (renderer|child GPU) reason=crashed/.test(l) && Date.parse(l.slice(0, 24)) > day).length >= 2;
+  } catch (_) { return false; }
+}
+const HAWA_SAFE = hawaNeedsSafeMode();
+if (HAWA_SAFE) {
+  app.disableHardwareAcceleration();
+  app.commandLine.appendSwitch('enable-unsafe-swiftshader'); // عشان الـ 3D يفضل شغال بالمعالج
+}
 app.commandLine.appendSwitch('high-dpi-support', '1');
-app.commandLine.appendSwitch('use-angle', 'd3d11'); // v271: صراحة DirectX 11 على ويندوز
-app.commandLine.appendSwitch('num-raster-threads', '4');
-app.commandLine.appendSwitch('enable-features', 'CanvasOopRasterization,UseSkiaRenderer');
+// LAN: من غير ده كروم بيخبّي IP الجهاز ورا اسم mDNS (.local) وأحياناً الفايروول/الراوتر بيمنعه فالاتصال يفشل من ناحية واحدة
+app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
+/* ملفات الكراش (.dmp) بتتحفظ على الجهاز بس، من غير رفع */
+try { require('electron').crashReporter.start({ uploadToServer: false }); } catch (_) {}
 
 const ALLOWED_PERMS = new Set([
   'media', 'display-capture', 'notifications', 'fullscreen',
@@ -848,6 +853,31 @@ function wireOverlayForWindow(win) {
   setTimeout(apply, 300);
 }
 
+/* لو صفحة المحرك وقعت (شاشة فاضية): سجّل السبب وحمّلها تاني لوحدها */
+const hawaCrashTimes = [];
+function hawaCrashLog(line) {
+  try { require('fs').appendFileSync(require('path').join(app.getPath('userData'), 'hawa-crash.log'), new Date().toISOString() + ' v169 ' + (HAWA_SAFE ? 'safe ' : '') + line + '\n'); } catch (_) {}
+}
+app.on('child-process-gone', (_e, d) => { if (d && d.reason !== 'clean-exit') hawaCrashLog('child ' + d.type + ' reason=' + d.reason + ' code=' + d.exitCode); });
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('console-message', (_ev, _level, message) => { if (String(message).startsWith('[rec-step]')) hawaCrashLog(message); });
+});
+app.on('render-process-gone', (_e, wc, d) => {
+  if (!d || d.reason === 'clean-exit') return;
+  let url = ''; try { url = wc.getURL(); } catch (_) {}
+  hawaCrashLog('renderer reason=' + d.reason + ' code=' + d.exitCode + ' url=' + url);
+  const now = Date.now();
+  while (hawaCrashTimes.length && now - hawaCrashTimes[0] > 60000) hawaCrashTimes.shift();
+  hawaCrashTimes.push(now);
+  const again = () => setTimeout(() => { try { if (!wc.isDestroyed()) wc.reload(); } catch (_) {} }, 300);
+  const box = (buttons, extra) => require('electron').dialog.showMessageBox({
+    type: 'warning', title: 'Hawa Engine', buttons, defaultId: 0, noLink: true,
+    message: 'صفحة المحرك وقفت فجأة', detail: extra + '\nالسبب: ' + d.reason + ' (' + d.exitCode + ')'
+  });
+  if (hawaCrashTimes.length <= 3) { again(); box(['تمام'], 'بنحمّلها تاني.'); }
+  else box(['حاول تاني', 'إغلاق'], 'وقعت أكتر من 3 مرات في دقيقة.').then(r => { if (r.response === 0) { hawaCrashTimes.length = 0; again(); } else app.exit(1); });
+});
+
 function createSizedWindow(opts) {
   const win = new BrowserWindow({
     width: opts.width,
@@ -1378,6 +1408,9 @@ function registerIpc() {
         list.unshift(item);
         writeProjects(list);
       }
+      // مشروع جديد = لسه مفيهوش ملف مشروع
+      const isNewProject = !fs.existsSync(path.join(projectPath, 'hawa-project.json')) &&
+        !fs.existsSync(path.join(projectPath, 'project.json'));
       // تأكد من وجود hawa-project.json
       try {
         const hj = path.join(projectPath, 'hawa-project.json');
@@ -1450,6 +1483,11 @@ function registerIpc() {
                     return false;
                   }
                 })()`).catch(function(){});
+                if (isNewProject) {
+                  bw.webContents.executeJavaScript(`(async function(){
+                    if (typeof ensurePlayNetChosen === 'function') await ensurePlayNetChosen(true);
+                  })()`).catch(function(){});
+                }
               } catch (_) {}
             }, 800);
           });
