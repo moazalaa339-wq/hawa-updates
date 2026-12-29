@@ -74,6 +74,7 @@ const __hawaApi = {
     download: () => ipcRenderer.invoke('updater:download'),
     cancel: () => ipcRenderer.invoke('updater:cancel'),
     install: () => ipcRenderer.invoke('updater:install'),
+    trial: (password) => ipcRenderer.invoke('updater:trial', password),
     onStatus: (cb) => {
       if (typeof cb !== 'function') return () => {};
       const handler = (_e, data) => { try { cb(data); } catch (_) {} };

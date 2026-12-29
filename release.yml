@@ -1,3 +1,4 @@
+# HAWA_TRIAL: أي tag آخره -trial بيتنشر prerelease (مش بيظهر للمستخدمين)
 name: Release Hawa Engine
 
 on:
@@ -91,8 +92,20 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --win nsis --prepackaged release/win-unpacked --publish always
+        run: |
+          set -e
+          if [[ "$GITHUB_REF_NAME" != *-trial ]]; then
+            npx electron-builder --win nsis --prepackaged release/win-unpacked --publish always
+            exit 0
+          fi
+          # تجريبي: نبني من غير نشر تلقائي (عشان مايعملش release رسمي) ونرفع بإيدنا
+          npx electron-builder --win nsis --prepackaged release/win-unpacked --publish never '-c.nsis.artifactName=HawaEngine-Setup-${version}.${ext}'
+          test -s release/latest.yml
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --prerelease --title "${GITHUB_REF_NAME%-trial} trial" --notes "trial" || gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" release/HawaEngine-Setup-*.exe release/HawaEngine-Setup-*.exe.blockmap --clobber
+          gh release upload "$GITHUB_REF_NAME" release/latest.yml --clobber
 
   android:
     name: Android APK (موبايل)
@@ -181,9 +194,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           test -f dist-android/HawaEngine-debug.apk || { echo "APK مش موجود"; exit 1; }
+          TITLE="$GITHUB_REF_NAME"; FLAGS=""
+          if [[ "$GITHUB_REF_NAME" == *-trial ]]; then TITLE="${GITHUB_REF_NAME%-trial} trial"; FLAGS="--prerelease"; fi
           VER=$(node -p "require('./package.json').version")
           cp dist-android/HawaEngine-debug.apk "dist-android/HawaEngine-$VER.apk"
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "Hawa Engine $GITHUB_REF_NAME" || gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" $FLAGS --title "$TITLE" --notes "Hawa Engine $GITHUB_REF_NAME" || gh release view "$GITHUB_REF_NAME" >/dev/null
           gh release upload "$GITHUB_REF_NAME" "dist-android/HawaEngine-$VER.apk" --clobber
 
       - name: Save Gradle reports when the build fails
@@ -219,9 +234,11 @@ jobs:
           sed -i '/./,$!d' notes.txt
           if [ ! -s notes.txt ]; then echo "Hawa Engine $GITHUB_REF_NAME" > notes.txt; fi
           echo "---- notes ----"; cat notes.txt; echo "---------------"
+          TITLE="$GITHUB_REF_NAME"; FLAGS=""
+          if [[ "$GITHUB_REF_NAME" == *-trial ]]; then TITLE="${GITHUB_REF_NAME%-trial} trial"; FLAGS="--prerelease"; fi
           for i in 1 2 3 4 5 6; do
             if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then break; fi
             echo "الـ release لسه مش موجود — بستنى..."; sleep 20
           done
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.txt
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" $FLAGS --title "$TITLE" --notes-file notes.txt
           gh release edit "$GITHUB_REF_NAME" --notes-file notes.txt

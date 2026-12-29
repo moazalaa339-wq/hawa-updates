@@ -22,6 +22,7 @@ let listeners = new Set();
 let inited = false;
 let downloading = false;
 let cancelRequested = false;
+let cancelToken = null;
 
 /* ملاحظات الإصدار من GitHub (info.releaseNotes: نص أو مصفوفة) → نص عادي */
 function notesText(info) {
@@ -84,6 +85,7 @@ function loadAutoUpdater() {
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.allowDowngrade = false;
+    autoUpdater.allowPrerelease = false;
     autoUpdater.logger = null;
     return autoUpdater;
   } catch (e) {
@@ -105,7 +107,7 @@ function wireEvents(au) {
     setStatus({
       state: 'available',
       version: String(ver),
-      notes: notesText(info),
+      notes: notesText(info) || (trialMode ? status.trialNotes : ''),
       message: '',
       percent: 0,
       transferred: 0,
@@ -205,7 +207,7 @@ function init() {
           'Pragma': 'no-cache'
         });
       } catch (_) {}
-      au.checkForUpdates().catch((e) => {
+      runCheck(au).catch((e) => {
         setErr((e && e.message) || String(e), { manual: false });
       });
     } catch (e) {
@@ -228,7 +230,48 @@ function init() {
   } catch (_) {}
 }
 
+/* ===== القناة التجريبية (للأدمن فقط) — بتتقفل لوحدها لما البرنامج يتقفل ===== */
+const ADMIN_HASH = 'e8b68388cf1343760a77a12442c0bc3559273068c7a40d2908b7ba9f5a7e30b5';
+let trialMode = false;
+
+/* بيوجّه electron-updater لآخر ريليس تجريبي. بيرجع false لو مفيش */
+async function pointToTrial(au) {
+  const cfg = require('./update-config.json');
+  const base = cfg.owner + '/' + cfg.repo;
+  const r = await require('electron').net.fetch('https://api.github.com/repos/' + base + '/releases?per_page=30&t=' + Date.now(),
+    { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'HawaEngine' }, cache: 'no-store' });
+  if (!r.ok) throw new Error('GitHub ' + r.status);
+  const rel = (await r.json()).find((x) => !x.draft && x.prerelease && /-trial$/.test(x.tag_name) &&
+    x.assets.some((a) => a.name === 'latest.yml'));
+  if (!rel) return false;
+  au.disableDifferentialDownload = true;
+  au.setFeedURL({ provider: 'generic', url: 'https://github.com/' + base + '/releases/download/' + rel.tag_name });
+  status.trialNotes = notesText({ releaseNotes: rel.body });
+  return true;
+}
+
+/* كل فحص (عادي أو تجريبي) بيعدّي من هنا */
+async function runCheck(au) {
+  if (trialMode && !(await pointToTrial(au))) {
+    setStatus({ state: 'not-available', version: '', message: '' });
+    return;
+  }
+  await au.checkForUpdates();
+}
+
+function enableTrial(password) {
+  const hash = require('crypto').createHash('sha256').update(String(password || '')).digest('hex');
+  if (hash !== ADMIN_HASH) return { ok: false };
+  trialMode = true;
+  downloading = false;
+  setStatus({ state: 'idle', version: '', notes: '', trial: true, message: '' });
+  setTimeout(() => { check(false); }, 800);
+  return { ok: true };
+}
+
 async function check(manual) {
+  /* تنزيل شغال أو خلص: الفحص مايلمسوش */
+  if (downloading || status.state === 'downloaded') { broadcast(); return status; }
   status.manual = !!manual;
   status.currentVersion = app.getVersion();
 
@@ -256,7 +299,7 @@ async function check(manual) {
         'Pragma': 'no-cache'
       });
     } catch (_) {}
-    await au.checkForUpdates();
+    await runCheck(au);
   } catch (e) {
     setErr((e && e.message) || String(e), { manual: !!manual });
   }
@@ -288,7 +331,8 @@ async function download() {
       message: '',
       manual: true
     });
-    await au.downloadUpdate();
+    cancelToken = new (require('electron-updater').CancellationToken)();
+    await au.downloadUpdate(cancelToken);
   } catch (e) {
     downloading = false;
     if (cancelRequested) {
@@ -314,6 +358,7 @@ async function download() {
 
 function cancelDownload() {
   cancelRequested = true;
+  if (cancelToken) { try { cancelToken.cancel(); } catch (_) {} cancelToken = null; }
   downloading = false;
   // electron-updater مفيش API رسمي قوي للإلغاء؛ نوقف الحالة ونرجع available
   setStatus({
@@ -363,6 +408,7 @@ function getStatus() {
 }
 
 function registerIpc() {
+  ipcMain.handle('updater:trial', (_e, password) => enableTrial(password));
   ipcMain.handle('updater:getStatus', () => getStatus());
   ipcMain.handle('updater:check', async (_e, manual) => check(manual !== false));
   ipcMain.handle('updater:download', async () => download());

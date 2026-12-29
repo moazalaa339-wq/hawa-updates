@@ -60,6 +60,8 @@
   var dismissedVersion = '';
   var currentVersion = '';
   var lastState = '';
+  var hiddenDl = false;
+  var lastSnap = null;
 
   function button(label, onClick, cls) {
     var b = document.createElement('button');
@@ -87,12 +89,14 @@
     if (!s) return;
     if (s.currentVersion) currentVersion = s.currentVersion;
     lastState = s.state || '';
+    lastSnap = s;
+    if (s.state !== 'downloading') hiddenDl = false;
 
     mainBtn.classList.remove('hu-new', 'hu-dl');
     if (s.state === 'checking') {
       mainBtn.textContent = 'جاري الفحص…';
     } else if (s.state === 'available') {
-      mainBtn.textContent = '🔔 يوجد تحديث الآن — v' + (s.version || '') + ' · اضغط للتنزيل';
+      mainBtn.textContent = (s.trial ? '🔔 يوجد تحديث تجريبي — v' : '🔔 يوجد تحديث الآن — v') + (s.version || '') + ' · اضغط للتنزيل';
       mainBtn.classList.add('hu-new');
     } else if (s.state === 'downloading') {
       var pct = s.percent || 0;
@@ -109,7 +113,7 @@
 
     if (s.state === 'checking' && !s.manual) return;
 
-    var v = s.version ? ' v' + s.version : '';
+    var v = s.version ? ' v' + s.version + (s.trial ? ' (تجريبي)' : '') : '';
     var show = false;
     msgEl.textContent = '';
     subEl.textContent = '';
@@ -131,12 +135,13 @@
         break;
 
       case 'downloading':
-        show = true;
+        show = !hiddenDl;
         msgEl.textContent = 'جاري تنزيل التحديث' + v;
         subEl.textContent = fmtMB(s.transferred) + ' ميجا من أصل ' + fmtMB(s.total) + ' ميجا  ·  ' + (s.percent || 0) + '%';
         barWrap.style.display = 'block';
         barFill.style.width = Math.max(0, Math.min(100, s.percent || 0)) + '%';
-        btnsEl.appendChild(button('إلغاء التنزيل', function () { api.cancel(); }, 'hu-danger'));
+        btnsEl.appendChild(button('إخفاء (يكمل في الخلفية)', function () { hiddenDl = true; hide(); }, 'hu-sec'));
+        btnsEl.appendChild(button('إيقاف التحميل', function () { api.cancel(); }, 'hu-danger'));
         break;
 
       case 'downloaded':
@@ -183,6 +188,13 @@
         }
         break;
     }
+    if (show && api.trial && /^(available|not-available|error|dev)$/.test(s.state)) {
+      btnsEl.appendChild(button('خاص بالأدمن', function () {
+        window.hawaAdminPrompt(function (pass) {
+          return api.trial(pass).then(function (r) { return !!(r && r.ok); });
+        });
+      }, 'hu-sec'));
+    }
     box.classList.toggle('show', show);
   }
 
@@ -196,7 +208,8 @@
       return;
     }
     if (lastState === 'downloading') {
-      box.classList.add('show');
+      hiddenDl = false;
+      render(lastSnap);
       return;
     }
     api.check(true);

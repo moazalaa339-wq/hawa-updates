@@ -770,7 +770,7 @@ onStart(self,game) onUpdate(self,game,dt) onTouch(self,game,dt)  (قديم — �
 self: name,props,mesh,position,rotation,scale,hide,show,hideBody,dist
 قاعدة الاختيار (إلزامية): الضغط في البناء بيحدد الكائن بس لو الضغط على شيء مرئي فعلاً. ممنوع تسيب صندوق مخفي أو شفاف بيغطي الكائن (زي مكعب تقريبي) لأنه بيحدد الهوا. أي جزء هوا (دايرة مروحة شفافة، هالة، ظل) لازم يتعلّم: mesh.userData.noPick = true و mesh.raycast = function(){} ، والشكل الحقيقي بس هو اللي يتلمس. الفراغ بين الأجزاء لازم يفضل فراغ.
 game: THREE,scene,camera,time,score,addScore,say,respawn,key,setKey,forcePlayerInput,find,player,coords,setHud,setPlayerLimb,touch
-⚠ صيغة Game.defineParams: كل عنصر {key:'speed',label:'السرعة (م/ث)',type:'number'|'color'|'boolean'|'vec3'|'text'|'key'|'object',value:5,min:0,max:20,step:0.5} — الحقل اسمه value (مش default). type:'object' = اختيار كائن أو مجموعة من المشهد بنافذة بحث، و type:'group' = مجموعات بس (اقرأ القيمة بـ Game.find(P.key) ومتكتبش الاسم يدوي). type:'objects' = تحديد عدة كائنات من بارامتر واحد: المستخدم يضغط عليه فتفتح نافذة «حدد الكائنات» فيها مربع تشيك بوكس جمب كل كائن + محرك بحث (+ تحديد المعروض/مسح الكل)، والقيمة نص JSON فيه الأسماء — متقراهاش يدوي: استخدم Game.findAll(P.key) → مصفوفة كائنات (كل واحد زي Game.find) أو Game.find(P.key) → كائن مجموعة (isGroup/members/each(fn)/hide/show/setColor/rotateY/position). اللي يحدده المستخدم بس هو اللي يتأثر، وأي نسخة من كائن بتاخد اسم جديد وبتتفصل تلقائي من التحديد. شغال في الاختبار والأوفلاين والأونلاين والموبايل والكمبيوتر. لو النتيجة مجموعة: t.isGroup=true، t.members (كائنات)، t.meshes، t.position (مركزها وتغييره بيحرّك الكل)، t.rotateY(rad)، t.hide()/show()/setColor(hex)، ومفيش t.mesh.
+⚠ صيغة Game.defineParams: كل عنصر {key:'speed',label:'السرعة (م/ث)',type:'number'|'color'|'boolean'|'vec3'|'text'|'key'|'object',value:5,min:0,max:20,step:0.5} — الحقل اسمه value (مش default). type:'object' = اختيار كائن أو مجموعة من المشهد بنافذة بحث، و type:'group' = مجموعات بس (اقرأ القيمة بـ Game.find(P.key) ومتكتبش الاسم يدوي). type:'objects' = تحديد عدة كائنات من بارامتر واحد: المستخدم يضغط عليه فتفتح نافذة «حدد الكائنات» فيها مربع تشيك بوكس جمب كل كائن + محرك بحث (+ تحديد المعروض/مسح الكل)، والقيمة نص JSON فيه الأسماء — متقراهاش يدوي: استخدم Game.findAll(P.key) → مصفوفة كائنات (كل واحد زي Game.find) أو Game.find(P.key) → كائن مجموعة (isGroup/members/each(fn)/hide/show/setColor/rotateY/position). اللي يحدده المستخدم بس هو اللي يتأثر، وأي نسخة من كائن بتاخد اسم جديد وبتتفصل تلقائي من التحديد. شغال في الاختبار والأوفلاين والأونلاين والموبايل والكمبيوتر. لو النتيجة مجموعة: t.isGroup=true، t.members (كائنات)، t.meshes، t.position (مركزها وتغييره بيحرّك الكل)، t.rotateY(rad)، t.hide()/show()/setColor(hex)، ومفيش t.mesh. مجموعات المشهد العادية بتتجاب كمان باسمها: Game.find("اسم المجموعة"). وأي جزء من كائن مجموعة (متصلة/منفصلة): Game.find("part:اسم الكائن/مفتاح الجزء") وبيرجّع mesh وposition وrotation وscale وhide/show/setColor.
 ⚠ عناوين أقسام في لوحة البارامترات: {type:'section',label:'الحركة'} عنوان عادي يفرّق مجموعة خصائص؛ {type:'title',label:'إعدادات المركبة'} أو {type:'section',label:'...',level:2} عنوان كبير أوضح. مش قيمة — للعرض والتنظيم فقط.
 ⚠ TOUCH_SHAPE (لمس وتصادم — إلزامي): المحرك بيعمل التصادم تلقائي على مثلثات الشكل الحقيقي (جبل، طريق، كوبري، نفق) لأي كائن برمجي أو مجسم ثابت بيبنيه ملف برمجة/VBC/تقدم. ممنوع تعمل تصادم بنفسك بـ THREE.Box3 أو Game.getWorldBox لمجسم غير صندوقي (بيطلع مربع حوالين الشكل كله). ارتفاع الأرض تحت مركبة أو شخصية = Game.groundHeight(x, z, fromY, root) (null = فراغ). هل مجسمين لامسين = Game.boxesTouch(a, b). مجسم ديكور مش المفروض يصد اللاعب: mesh.userData.noCollide = true.
 ⚠ FILE_LINKS (اتصال ملفات — تلقائي كامل v213+): لما تحتاج توسّع سلوك ملف موجود كبير (جيرافكس واقعي، مركبة، نظام…) — اصنع ملف برمجة جديد متصل به بدل تعديل الملف الأصلي. ضع // @link script:الاسم أو // @connect الاسم في أول الكود؛ المحرك يربط ويفصل تلقائياً من الكود فقط ويعرض الحالة على 🔗. مفيش زر ربط أو فصل يدوي — كل شيء من الكود. كمان findFileByName يعمل اتصال تلقائي. API: Game.getLinkedFiles · findFileByName · linkSet/linkGet · setShared. ممنوع دمج كل المنطق في ملف واحد ضخم لو ممكن فصل احترافي.
@@ -6251,7 +6251,7 @@ function nameParamValues(s) {
       if (!e || !isNameRefParamType(e.type)) continue;
       /* لو المستخدم ما لمسش البارامتر نقرأ القيمة الافتراضية من الكود */
       const v = (p[e.key] !== undefined) ? p[e.key] : e.value;
-      if (typeof v === 'string' && v) for (const n of refNamesOf(v)) out.push(n);
+      if (typeof v === 'string' && v) for (const n of refNamesOf(v)) out.push(partOwnerName(n));
     }
     return out;
   } catch (_) { return []; }
@@ -6265,7 +6265,7 @@ function objParamValues(s) {
     for (const e of sch) {
       if (!e || !isObjectParamType(e.type)) continue;
       const v = (p[e.key] !== undefined) ? p[e.key] : e.value;
-      if (typeof v === 'string' && v) for (const n of refNamesOf(v)) out.push(n);
+      if (typeof v === 'string' && v) for (const n of refNamesOf(v)) out.push(partOwnerName(n));
     }
     return out;
   } catch (_) { return []; }
@@ -6278,7 +6278,7 @@ function objectParamOwnersOf(nm) {
     for (const src of (S.objs || [])) {
       if (!src || src.type !== 'sobj' || !src.p) continue;
       const d = defOf(src.def); if (!d) continue;
-      for (const e of schemaOf(d.code)) if (e && isNameRefParamType(e.type) && (src.p[e.key] === nm || (isMultiObjParamType(e.type) && refNamesOf(src.p[e.key]).indexOf(nm) >= 0))) out.push({ owner: src, key: e.key, picked: isObjectParamType(e.type) });
+      for (const e of schemaOf(d.code)) if (e && isNameRefParamType(e.type) && (partOwnerName(src.p[e.key]) === nm || (isMultiObjParamType(e.type) && refNamesOf(src.p[e.key]).map(partOwnerName).indexOf(nm) >= 0))) out.push({ owner: src, key: e.key, picked: isObjectParamType(e.type) });
     }
   } catch (_) {}
   return out;
@@ -8632,7 +8632,7 @@ function _hierInner() {
             }
           } catch (_) {}
           const progLbl = progN ? ` <span class="pbadge">*${progN} كائنات مبرمجة*</span>` : '';
-          html += `<div draggable="true" data-gid="${esc(g.id)}" data-k="g" class="h-grp${S.selGroup === g.id ? ' on' : ''}" style="padding-inline-start:${6 + depth * 16}px;border-inline-start-color:${esc(g.color || '')}">${dotOf(g)}<span class="h-arrow" data-arrow="${esc(g.id)}">${g.open === false ? '▸' : '▾'}</span>📁 ${esc(g.name)} <span class="h-cnt">${cnt}</span>${progLbl}<button type="button" data-pick="${esc(g.id)}" title="تحديد المجموعة كلها" style="margin-inline-start:auto;border:1px solid ${grpPickOn(g) ? '#2de2c4' : '#555'};background:${grpPickOn(g) ? '#2de2c433' : 'transparent'};color:${grpPickOn(g) ? '#2de2c4' : '#999'};border-radius:6px;font-size:11px;padding:1px 7px;cursor:pointer">${grpPickOn(g) ? '☑ الكل' : '☐ الكل'}</button>${!cnt && !S.groups.some(x => x.parent === g.id) ? `<button type="button" class="h-out" data-delg="${esc(g.id)}" title="حذف المجموعة الفاضية" aria-label="حذف المجموعة الفاضية"></button>` : ''}</div>`;
+          html += `<div draggable="true" data-gid="${esc(g.id)}" data-k="g" class="h-grp${S.selGroup === g.id ? ' on' : ''}" style="padding-inline-start:${6 + depth * 16}px;border-inline-start-color:${esc(g.color || '')}">${dotOf(g)}<span class="h-arrow" data-arrow="${esc(g.id)}">${g.open === false ? '▸' : '▾'}</span>📁 ${esc(g.name)} <span class="h-cnt">${cnt}</span>${groupUsers(g).length ? ' <span class="pbadge">⚙ مبرمجة</span>' : ''}${progLbl}<button type="button" data-pick="${esc(g.id)}" title="تحديد المجموعة كلها" style="margin-inline-start:auto;border:1px solid ${grpPickOn(g) ? '#2de2c4' : '#555'};background:${grpPickOn(g) ? '#2de2c433' : 'transparent'};color:${grpPickOn(g) ? '#2de2c4' : '#999'};border-radius:6px;font-size:11px;padding:1px 7px;cursor:pointer">${grpPickOn(g) ? '☑ الكل' : '☐ الكل'}</button>${!cnt && !S.groups.some(x => x.parent === g.id) ? `<button type="button" class="h-out" data-delg="${esc(g.id)}" title="حذف المجموعة الفاضية" aria-label="حذف المجموعة الفاضية"></button>` : ''}</div>`;
           if (g.open !== false) walk(g.id, depth + 1);
         } else html += rowOf(it.ref, depth);
       }
@@ -9210,7 +9210,35 @@ function groupPickCandidates() {
   return (S.groups || []).filter(g => g && g.name).map(g => ({ name: GROUP_PREFIX + g.name, label: g.name, type: 'group', count: grpMembersDeep(g.id).length }));
 }
 /* كائن «مجموعة» للسكربتات: position = مركز الأعضاء، وتغييره بيحرّكهم كلهم */
+/* جزء من كائن «مجموعة برمجية» — المرجع: part:<اسم الكائن>/<مفتاح الجزء> */
+const PART_PREFIX = 'part:';
+function partOwnerName(n) {
+  n = String(n == null ? '' : n);
+  return n.startsWith(PART_PREFIX) ? n.slice(PART_PREFIX.length, n.lastIndexOf('/')) : n;
+}
+function partEntry(ref, findMember) {
+  const s = String(ref), key = s.slice(s.lastIndexOf('/') + 1);
+  const owner = findMember(partOwnerName(s));
+  const holder = owner && owner.mesh && window.HawaGroups && window.HawaGroups.holders(owner.mesh).find(h => h.userData.hg.key === key);
+  const m = holder && holder.children[0];
+  if (!m) return null;
+  m.matrixAutoUpdate = true;
+  return {
+    name: s, isPart: true, owner, mesh: m, position: m.position, rotation: m.rotation, scale: m.scale,
+    hide() { holder.visible = false; },
+    show() { holder.visible = true; },
+    setColor(hex) {
+      m.traverse(n => {
+        if (!n.isMesh) return;
+        const a = [].concat(n.material).map(x => { const c = x.clone(); if (c.color) c.color.set(hex); return c; });
+        n.material = Array.isArray(n.material) ? a : a[0];
+      });
+    },
+    dist: () => (owner.dist ? owner.dist() : 9999)
+  };
+}
 function groupEntry(ref, findMember) {
+  if (typeof ref === 'string' && ref.startsWith(PART_PREFIX)) return partEntry(ref, findMember);
   /* v2.89.93: قائمة كائنات (type:'objects') — نفس شكل المجموعة لكن الأعضاء هم الأسماء المحددة بالظبط */
   const multi = multiObjNames(ref);
   let g = null, members;
@@ -9221,7 +9249,7 @@ function groupEntry(ref, findMember) {
       if (nm.startsWith(GROUP_PREFIX)) {
         const gg = groupByRef(nm);
         if (gg) grpMembersDeep(gg.id).map(id => OBJ.get(id)).filter(o => o && !o.hidden).forEach(o => addM(findMember(o.name)));
-      } else addM(findMember(nm));
+      } else addM(nm.startsWith(PART_PREFIX) ? partEntry(nm, findMember) : findMember(nm));
     }
     g = { name: multi.length === 1 ? multi[0] : ('[' + multi.length + ' كائنات]') };
   } else {
@@ -9283,7 +9311,8 @@ function objPickFilter(list, q) {
 /** هل الاسم (كائن أو group:اسم) موجود في المشهد؟ */
 function objRefExists(n) {
   n = String(n || '');
-  return (S.objs || []).some(x => x && x.name === n) || (n.startsWith(GROUP_PREFIX) && !!groupByRef(n));
+  const own = partOwnerName(n);
+  return (S.objs || []).some(x => x && x.name === own) || (n.startsWith(GROUP_PREFIX) && !!groupByRef(n));
 }
 function objRefMissing(cur) {
   const m = multiObjNames(cur);
@@ -9297,11 +9326,12 @@ function objPickLabelHtml(name) {
   if (_mn) {
     if (!_mn.length) return '<span class="obj-pick-ph">حدد الكائنات…</span>';
     const ok = _mn.filter(n => objRefExists(n)).length, bad = _mn.length - ok;
-    const preview = _mn.slice(0, 2).map(n => n.replace(GROUP_PREFIX, '📁 ')).join('، ') + (_mn.length > 2 ? '…' : '');
+    const preview = _mn.slice(0, 2).map(n => n.replace(GROUP_PREFIX, '📁 ').replace(PART_PREFIX, '🧩 ')).join('، ') + (_mn.length > 2 ? '…' : '');
     return '<span class="obj-pick-ic">☑</span><span class="obj-pick-nm">' + _mn.length + ' كائنات · ' + esc(preview) + '</span>' + (bad ? '<span class="obj-pick-miss" title="كائنات مش موجودة في المشهد">⚠ ' + bad + '</span>' : '');
   }
   if (!cur) return '<span class="obj-pick-ph">اختار كائن أو مجموعة من المشهد…</span>';
   if (cur.startsWith(GROUP_PREFIX) && groupByRef(cur)) return '<span class="obj-pick-ic">📁</span><span class="obj-pick-nm">' + esc(cur.slice(GROUP_PREFIX.length)) + '</span>';
+  if (cur.startsWith(PART_PREFIX) && objRefExists(cur)) return '<span class="obj-pick-ic">🧩</span><span class="obj-pick-nm">' + esc(cur.slice(PART_PREFIX.length)) + '</span>';
   const ob = (S.objs || []).find(x => x && x.name === cur);
   if (!ob) return '<span class="obj-pick-miss">⚠ ' + esc(cur) + ' (مش موجود)</span>';
   const d = DEF[ob.type] || {};
@@ -9643,12 +9673,34 @@ function objPickClose() {
   if (_objPickOv) _objPickOv.hidden = true;
   _objPick = null;
 }
+function objPickKids(o) {
+  if (o.type === 'group') {
+    const g = groupByRef(o.name); if (!g) return [];
+    const subs = groupPickCandidates().filter(c => { const x = groupByRef(c.name); return x && x.parent === g.id; });
+    return subs.concat(_objPick.groupsOnly ? [] : (S.objs || []).filter(x => x && x.name && x.grp === g.id));
+  }
+  const HG = window.HawaGroups;
+  if (_objPick.groupsOnly || o.type !== 'sobj' || !HG) return [];
+  return HG.tree(MESH.get(o.id)).map(p => ({ name: 'part:' + o.name + '/' + p.key, label: p.name, type: 'part', depth: p.depth }));
+}
+/* شجرة: العناصر اللي جوه مجموعة بتظهر بعد فتح السهم بس */
+function objPickTree(list) {
+  const out = [];
+  const inGroup = o => o.type === 'group' ? (groupByRef(o.name) || {}).parent != null : o.grp != null;
+  const walk = (o, depth) => {
+    const kids = objPickKids(o), open = _objPick.open.has(o.name);
+    out.push(Object.assign({}, o, { depth: depth + (o.type === 'part' ? o.depth : 0), kids: kids.length, isOpen: open }));
+    if (open) kids.forEach(k => walk(k, depth + 1));
+  };
+  list.filter(o => !inGroup(o)).forEach(o => walk(o, 0));
+  return out;
+}
 function objPickRender() {
   if (!_objPickOv || !_objPick) return;
   const qEl = _objPickOv.querySelector('.objpick-q');
   const list = objPickCandidates(_objPick.groupsOnly);
   const dup = objPickDupNames(list);
-  const items = objPickFilter(list, qEl ? qEl.value : '');
+  const items = qEl && qEl.value.trim() ? objPickFilter(list, qEl.value) : objPickTree(list);
   _objPick.items = items;
   if (_objPick.active >= items.length) _objPick.active = Math.max(0, items.length - 1);
   if (_objPick.active < 0) _objPick.active = 0;
@@ -9660,11 +9712,12 @@ function objPickRender() {
     const d = DEF[o.type] || {};
     const checked = multi && _objPick.sel.has(String(o.name));
     const cls = 'objpick-item' + (i === _objPick.active ? ' is-active' : '') + (!multi && o.name === _objPick.cur ? ' is-cur' : '') + (checked ? ' is-checked' : '');
-    return '<button type="button" class="' + cls + '" data-i="' + i + '" role="' + (multi ? 'checkbox' : 'option') + '"' + (multi ? ' aria-checked="' + (checked ? 'true' : 'false') + '"' : '') + '>'
+    return '<button type="button" class="' + cls + '" data-i="' + i + '" style="padding-inline-start:' + (10 + (o.depth || 0) * 18) + 'px" role="' + (multi ? 'checkbox' : 'option') + '"' + (multi ? ' aria-checked="' + (checked ? 'true' : 'false') + '"' : '') + '>'
       + (multi ? '<span class="objpick-cb" aria-hidden="true">' + (checked ? '☑' : '☐') + '</span>' : '')
-      + '<span class="objpick-ic">' + (o.type === 'group' ? '📁' : (d.i || '🔹')) + '</span>'
+      + (o.kids ? '<span class="objpick-ar" data-ar="' + i + '" title="افتح المكونات" style="padding:4px 8px;cursor:pointer">' + (o.isOpen ? '▾' : '▸') + '</span>' : '')
+      + '<span class="objpick-ic">' + (o.type === 'part' ? '🧩' : o.type === 'group' ? '📁' : (d.i || '🔹')) + '</span>'
       + '<span class="objpick-nm">' + esc(o.label || o.name) + '</span>'
-      + '<em class="objpick-tp">' + esc(o.type === 'group' ? 'مجموعة · ' + o.count : (d.n || o.type || '')) + '</em>'
+      + '<em class="objpick-tp">' + esc(o.type === 'part' ? 'جزء' : o.type === 'group' ? 'مجموعة · ' + o.count : (d.n || o.type || '')) + '</em>'
       + (o.hidden ? '<b class="objpick-warn" title="الكائن مخفي — مش هيتلاقى وقت التشغيل">👁 مخفي</b>' : '')
       + (dup.has(String(o.name)) ? '<b class="objpick-warn" title="اسم مكرر — Game.find بياخد واحد بس">⚠ مكرر</b>' : '')
       + (!multi && o.name === _objPick.cur ? '<b class="objpick-ok">✓</b>' : '')
@@ -9684,8 +9737,7 @@ function objPickRender() {
 function objPickConfirmMulti() {
   if (!_objPick || !_objPick.multi) return;
   const cb = _objPick.onPick;
-  const exist = new Set(objPickCandidates(false).map(o => String(o.name)));
-  const names = Array.from(_objPick.sel).filter(n => exist.has(n));
+  const names = Array.from(_objPick.sel).filter(objRefExists);
   objPickClose();
   if (cb) cb(multiObjStore(names));
 }
@@ -9729,6 +9781,13 @@ function objPickOpen(curName, onPick, groupsOnly, multi) {
         if (T2 && T2.closest('[data-objpick-clear]')) { (_objPick.items || []).forEach(o => _objPick.sel.delete(String(o.name))); objPickRender(); return; }
         if (T2 && T2.closest('[data-objpick-clearall]')) { _objPick.sel.clear(); objPickRender(); return; }
       }
+      const ar = e.target.closest && e.target.closest('[data-ar]');
+      if (ar && _objPick) {
+        const nm = _objPick.items[+ar.dataset.ar].name;
+        if (!_objPick.open.delete(nm)) _objPick.open.add(nm);
+        objPickRender();
+        return;
+      }
       const it = e.target.closest && e.target.closest('.objpick-item');
       if (it) objPickChoose(+it.dataset.i);
     });
@@ -9746,7 +9805,7 @@ function objPickOpen(curName, onPick, groupsOnly, multi) {
       if (e.key === 'Enter') { e.preventDefault(); if (_objPick.multi && (e.ctrlKey || e.metaKey)) objPickConfirmMulti(); else objPickChoose(_objPick.active); }
     });
   }
-  _objPick = { onPick: onPick, cur: String(curName || ''), items: [], active: 0, groupsOnly: !!groupsOnly, multi: !!multi, sel: new Set(multi ? refNamesOf(curName) : []) };
+  _objPick = { onPick: onPick, cur: String(curName || ''), items: [], active: 0, open: new Set(), groupsOnly: !!groupsOnly, multi: !!multi, sel: new Set(multi ? refNamesOf(curName) : []) };
   const qEl = _objPickOv.querySelector('.objpick-q');
   qEl.value = '';
   const ttl = _objPickOv.querySelector('.objpick-hd h4');
@@ -12034,14 +12093,31 @@ function globalRefs() {
     const files = (S.scripts || []).filter(x => x && x.enabled !== false);
     const owners = files.concat((S.sdefs || []).map(d => ({ code: d.code, p: {} })), (S.objs || []).filter(o => o.type === 'sobj').map(o => ({ code: (defOf(o.def) || {}).code, p: o.p })));
     for (const g of (S.groups || [])) {
-      const key = GROUP_PREFIX + g.name;
-      const sc = owners.find(x => String(x.code || '').includes(key) || Object.values(x.p || {}).some(v => v === key || (typeof v === 'string' && v.charAt(0) === '[' && refNamesOf(v).indexOf(key) >= 0)));
-      if (!sc) continue;
-      for (const id of grpMembersDeep(g.id)) if (!refNames.has(id)) refNames.set(id, files.includes(sc) ? [sc] : []);
+      const used = groupUsers(g);
+      if (!used.length) continue;
+      const sc = files.filter(x => used.some(u => u.k === 'script' && u.id === x.id));
+      for (const id of grpMembersDeep(g.id)) if (!refNames.has(id)) refNames.set(id, sc);
     }
   } catch (_) {}
   if (_hm) _hm.refs = refNames;
   return refNames;
+}
+/* مين بيستخدم مجموعة المشهد: group:الاسم أو الاسم بين علامات تنصيص في الكود أو في قيمة بارامتر */
+function groupUsers(g) {
+  const out = [];
+  if (!g || !g.name) return out;
+  const name = String(g.name), key = GROUP_PREFIX + name;
+  const re = new RegExp('[\'"`](group:)?' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[\'"`]');
+  const uses = (code, p) => re.test(String(code || '')) || Object.values(p || {}).some(v => {
+    const r = typeof v === 'string' ? refNamesOf(v) : [];
+    return r.indexOf(key) >= 0 || r.indexOf(name) >= 0;
+  });
+  const add = (k, x, role) => out.push({ k, id: x.id, name: x.name, on: true, role });
+  for (const x of (S.scripts || [])) if (x && x.enabled !== false && uses(x.code, x.p)) add('script', x, 'قسم البرمجة · بيتحكم في المجموعة «' + name + '»');
+  for (const x of (S.progressScripts || [])) if (x && x.enabled !== false && uses(x.code, x.p)) add('progress', x, 'قسم حفظ التقدم · المجموعة «' + name + '»');
+  for (const x of (S.vrFiles || [])) if (x && x.enabled !== false && uses(x.code)) add('vr', x, 'ملف VBC · المجموعة «' + name + '»');
+  for (const x of (S.objs || [])) if (x && x.type === 'sobj' && uses((defOf(x.def) || {}).code, x.p)) add('objref', x, 'كائن برمجي · المجموعة «' + name + '»');
+  return out;
 }
 function affFiles(o) {
   const L = [];
@@ -12098,6 +12174,10 @@ function affFiles(o) {
       }
     }
   } catch (_) {}
+  /* الكائن جوه مجموعة متبرمجة → ملفاتها من مصادره */
+  for (let g = o.grp != null ? grpOf(o.grp) : null; g; g = g.parent != null ? grpOf(g.parent) : null) {
+    for (const f of groupUsers(g)) if (!(f.k === 'objref' && f.id === o.id) && !L.some(x => x.k === f.k && x.id === f.id)) L.push(f);
+  }
   return L;
 }
 function affFilesSummary(o) {
@@ -12325,6 +12405,8 @@ function inspect() {
       const nm = g && g.name ? g.name : 'مجموعة';
       const n = ids.length;
       el.innerHTML = '<div class="empty"><span>📁</span><p>مجموعة: ' + String(nm).replace(/</g,'&lt;') + '</p><p class="mut small">' + n + ' كائن · مفيش خصائص للمجموعة</p></div>';
+      const used = g ? groupUsers(g) : [];
+      if (used.length) el.innerHTML += '<div class="prog-b"><span>⚙ مجموعة مبرمجة</span></div><div class="ff-list">' + used.map(f => `<div class="ff" data-fk="${f.k}" data-fid="${f.id}"><span>📜 ${esc(f.name)}</span><em>${esc(f.role)}</em></div>`).join('') + '</div>';
     } else {
       el.innerHTML = '<div class="empty"><span>✦</span><p>' + ids.length + ' كائن محدد</p><p class="mut small">مفيش خصائص عند التحديد المتعدد</p></div>';
     }

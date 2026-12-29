@@ -5,6 +5,32 @@
  */
 (function () {
   'use strict';
+
+  /* نافذة باسورد الأدمن (كمبيوتر + موبايل). Electron مش بيدعم prompt() */
+  window.hawaAdminPrompt = function (verify) {
+    if (document.getElementById('hawaAdm')) return;
+    var w = document.createElement('div');
+    w.id = 'hawaAdm';
+    w.dir = 'rtl';
+    w.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center';
+    w.innerHTML = '<div style="background:#14101a;color:#f4efe4;border:1px solid #ffbe3d;border-radius:14px;padding:18px;width:min(320px,88vw);font:700 14px Cairo,Tahoma,sans-serif">' +
+      'اكتب الباسورد<input type="password" autocomplete="off" style="display:block;width:100%;box-sizing:border-box;margin:10px 0;padding:9px">' +
+      '<div style="color:#fca5a5;min-height:20px"></div><button style="padding:8px 18px">دخول</button> <button style="padding:8px 18px">إلغاء</button></div>';
+    document.body.appendChild(w);
+    var inp = w.querySelector('input'), err = w.querySelector('div div'), btn = w.querySelectorAll('button');
+    function go() {
+      verify(inp.value).then(function (ok) {
+        if (!ok) { err.textContent = 'الباسورد غلط'; return; }
+        w.remove();
+        location.reload();
+      }).catch(function () { err.textContent = 'حصل خطأ'; });
+    }
+    btn[0].onclick = go;
+    btn[1].onclick = function () { w.remove(); };
+    inp.onkeydown = function (e) { e.stopPropagation(); if (e.key === 'Enter') go(); };
+    inp.focus();
+  };
+
   var isNative = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
   if (!isNative || window.hawaDesktop) return;
 
@@ -24,6 +50,25 @@
     notes: ''
   };
   var xhr = null;
+  var trial = false;
+  try { trial = sessionStorage.getItem('hawa_trial') === '1'; } catch (_) {}
+
+  function enableTrial(pass) {
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(pass)).then(function (buf) {
+      var hex = Array.prototype.map.call(new Uint8Array(buf), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+      if (hex !== 'e8b68388cf1343760a77a12442c0bc3559273068c7a40d2908b7ba9f5a7e30b5') return false;
+      sessionStorage.setItem('hawa_trial', '1');
+      return true;
+    });
+  }
+  function addAdminButton() {
+    var btns = box.querySelector('.hmu-btns');
+    var a = document.createElement('button');
+    a.className = 'sec';
+    a.textContent = 'خاص بالأدمن';
+    a.onclick = function () { window.hawaAdminPrompt(enableTrial); };
+    btns.appendChild(a);
+  }
   var currentVersion = '';
 
   try {
@@ -103,7 +148,7 @@
     mainBtn.classList.remove('hu-new');
 
     if (state.phase === 'available') {
-      mainBtn.textContent = '🔔 يوجد تحديث الآن — v' + state.version;
+      mainBtn.textContent = (trial ? '🔔 يوجد تحديث تجريبي — v' : '🔔 يوجد تحديث الآن — v') + state.version;
       mainBtn.classList.add('hu-new');
       box.style.display = 'block';
       msg.textContent = 'تم إيجاد تحديث إصدار v' + state.version;
@@ -118,17 +163,23 @@
       later.onclick = function () { dismissedVersion = state.version; box.style.display = 'none'; };
       btns.appendChild(dl);
       btns.appendChild(later);
+      addAdminButton();
     } else if (state.phase === 'downloading') {
       mainBtn.textContent = 'تنزيل ' + (state.percent || 0) + '% — ' + fmtMB(state.received) + '/' + fmtMB(state.total) + ' ميجا';
-      box.style.display = 'block';
+      box.style.display = hiddenDl ? 'none' : 'block';
       msg.textContent = 'جاري تنزيل التحديث v' + state.version;
       sub.textContent = fmtMB(state.received) + ' ميجا من أصل ' + fmtMB(state.total) + ' ميجا';
       bar.style.display = 'block';
       fill.style.width = Math.max(0, Math.min(100, state.percent || 0)) + '%';
       var cancel = document.createElement('button');
       cancel.className = 'danger';
-      cancel.textContent = 'إلغاء التنزيل';
-      cancel.onclick = cancelDownload;
+      cancel.textContent = 'إيقاف التحميل';
+      cancel.onclick = function () { cancelDownload(false); };
+      var hideBtn = document.createElement('button');
+      hideBtn.className = 'sec';
+      hideBtn.textContent = 'إخفاء (يكمل في الخلفية)';
+      hideBtn.onclick = function () { hiddenDl = true; box.style.display = 'none'; };
+      btns.appendChild(hideBtn);
       btns.appendChild(cancel);
     } else if (state.phase === 'ready') {
       mainBtn.textContent = '✅ التحديث نزل — اضغط لتثبيته';
@@ -149,7 +200,7 @@
       later2.textContent = 'لاحقاً';
       later2.onclick = function () { box.style.display = 'none'; };
       btns.appendChild(openBtn);
-      btns.appendChild(folderBtn);
+      if (!(H() && H().downloadApk)) btns.appendChild(folderBtn);
       btns.appendChild(later2);
     } else if (state.phase === 'checking') {
       mainBtn.textContent = 'جاري الفحص…';
@@ -171,6 +222,7 @@
       ok.onclick = function () { box.style.display = 'none'; state.phase = 'idle'; };
       btns.appendChild(retry);
       btns.appendChild(ok);
+      addAdminButton();
     } else {
       mainBtn.textContent = (currentVersion ? ('v' + currentVersion + ' · ') : '') + 'فحص التحديثات';
       if (dismissedVersion && state.version === dismissedVersion) box.style.display = 'none';
@@ -180,7 +232,7 @@
   function onMainClick() {
     if (state.phase === 'available') { startDownload(); return; }
     if (state.phase === 'ready') { saveOrOpenApk(); return; }
-    if (state.phase === 'downloading') { box.style.display = 'block'; return; }
+    if (state.phase === 'downloading') { hiddenDl = false; render(); return; }
     check(true);
   }
 
@@ -214,7 +266,7 @@
         render();
         return;
       }
-      var url = 'https://api.github.com/repos/' + encodeURIComponent(cfg.owner) + '/' + encodeURIComponent(cfg.repo) + '/releases/latest';
+      var url = 'https://api.github.com/repos/' + encodeURIComponent(cfg.owner) + '/' + encodeURIComponent(cfg.repo) + '/releases' + (trial ? '?per_page=30' : '/latest');
       return fetch(url, {
         headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'HawaEngine-Mobile' },
         cache: 'no-store'
@@ -223,7 +275,8 @@
         if (!r.ok) throw new Error('GitHub ' + r.status);
         return r.json();
       }).then(function (rel) {
-        var tag = String((rel && rel.tag_name) || '').replace(/^v/i, '');
+        if (trial && rel) rel = rel.filter(function (x) { return !x.draft && x.prerelease && /-trial$/.test(x.tag_name); })[0] || null;
+        var tag = String((rel && rel.tag_name) || '').replace(/^v/i, '').replace(/-trial$/, '');
         var assets = (rel && rel.assets) || [];
         var apk = null;
         for (var i = 0; i < assets.length; i++) {
@@ -248,6 +301,7 @@
             b.textContent = 'تمام';
             b.onclick = function () { box.style.display = 'none'; };
             box.querySelector('.hmu-btns').appendChild(b);
+            addAdminButton();
           } else {
             render();
           }
@@ -282,6 +336,9 @@
     state.received = 0;
     state.localPath = '';
     render();
+
+    var h = H();
+    if (h && h.downloadApk) { nativeDownload(h); return; }
 
     var req = new XMLHttpRequest();
     xhr = req;
@@ -338,7 +395,41 @@
     req.send();
   }
 
+  var poll = null;
+  var hiddenDl = false;
+  function nativeDownload(h) {
+    hiddenDl = false;
+    try { localStorage.setItem('hawa_dl', JSON.stringify({ version: state.version, url: state.url, notes: state.notes })); } catch (_) {}
+    h.downloadApk(state.url, 'HawaEngine-' + state.version + '.apk');
+    watchDownload(h);
+  }
+
+  /* متابعة تنزيل شغال في الأندرويد (بعد البدء، أو بعد الانتقال لصفحة تانية) */
+  function watchDownload(h) {
+    poll = setInterval(function () {
+      var p;
+      try { p = JSON.parse(h.getApkProgress()); } catch (_) { return; }
+      state.received = p.done;
+      if (p.total > 0) state.total = p.total;
+      state.percent = state.total ? Math.round(p.done * 100 / state.total) : 0;
+      if (p.state !== 'downloading') { clearInterval(poll); poll = null; }
+      if (p.state === 'error') { state.phase = 'error'; state.message = p.error; }
+      if (p.state === 'done') {
+        state.phase = 'ready';
+        state.localPath = p.path;
+        state.message = 'التحديث نزل — اضغط «تثبيت الآن».';
+        try {
+          localStorage.setItem('hawa_pending_apk_ver', state.version);
+          localStorage.setItem('hawa_pending_apk_path', p.path);
+          localStorage.setItem('hawa_pending_apk_notes', state.notes || '');
+        } catch (_) {}
+      }
+      render();
+    }, 500);
+  }
+
   function cancelDownload(silent) {
+    if (poll) { clearInterval(poll); poll = null; try { H().cancelApkDownload(); } catch (_) {} }
     try { if (xhr) xhr.abort(); } catch (_) {}
     xhr = null;
     if (!silent && state.phase === 'downloading') {
@@ -487,6 +578,22 @@
 
   ensureUI();
   guardLoop();
+  /* فيه تنزيل شغال من صفحة تانية؟ كمّل عرضه */
+  (function () {
+    var h = H();
+    if (!h || !h.getApkProgress) return;
+    try {
+      var p = JSON.parse(h.getApkProgress());
+      var d = JSON.parse(localStorage.getItem('hawa_dl') || 'null');
+      if (!d || (p.state !== 'downloading' && p.state !== 'done')) return;
+      state.version = d.version; state.url = d.url; state.notes = d.notes || '';
+      state.phase = 'downloading';
+      /* الصفحة الرئيسية بتعرض النافذة، وباقي الصفحات الزرار الصغير بس */
+      hiddenDl = !/mode-select\.html$/.test(location.pathname);
+      render();
+      watchDownload(h);
+    } catch (_) {}
+  })();
   // فحص أولي بعد فتح الواجهة
   setTimeout(function () { check(false); }, 2500);
   setInterval(function () { check(false); }, CHECK_EVERY_MS);

@@ -107,6 +107,70 @@ public class MainActivity extends BridgeActivity {
                     });
                 }
 
+                /* تنزيل الـ APK من Java مباشرة على ملف (من غير ما يعدّي على ذاكرة الويب) */
+                private volatile long dlDone = 0, dlTotal = 0;
+                private volatile int dlSeq = 0;
+                private volatile String dlState = "idle", dlPath = "", dlError = "";
+
+                @JavascriptInterface
+                public void downloadApk(final String url, final String fileName) {
+                    if (url == null || !url.startsWith("https://") || fileName == null) return;
+                    final int seq = ++dlSeq;
+                    dlDone = 0; dlTotal = 0; dlPath = ""; dlError = ""; dlState = "downloading";
+                    new Thread(new Runnable() {
+                        @Override public void run() {
+                            File part = null;
+                            try {
+                                File dir = getExternalFilesDir(null);
+                                if (dir == null) dir = getFilesDir();
+                                File out = new File(dir, fileName.replaceAll("[^a-zA-Z0-9._-]", "_"));
+                                File[] old = dir.listFiles();
+                                if (old != null) for (File f : old) if (f.getName().endsWith(".part") || f.getName().endsWith(".apk")) f.delete();
+                                part = new File(out.getPath() + "." + seq + ".part");
+                                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                                c.setConnectTimeout(30000);
+                                c.setReadTimeout(60000);
+                                if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
+                                long total = c.getContentLength(), done = 0;
+                                dlTotal = total;
+                                java.io.InputStream in = c.getInputStream();
+                                FileOutputStream os = new FileOutputStream(part);
+                                try {
+                                    byte[] buf = new byte[65536];
+                                    int n;
+                                    while ((n = in.read(buf)) > 0 && seq == dlSeq) {
+                                        os.write(buf, 0, n);
+                                        done += n;
+                                        dlDone = done;
+                                    }
+                                } finally { os.close(); in.close(); }
+                                if (seq != dlSeq) { part.delete(); return; }
+                                if (total > 0 && done != total) throw new Exception("التنزيل ناقص");
+                                if (getPackageManager().getPackageArchiveInfo(part.getPath(), 0) == null) throw new Exception("ملف APK تالف");
+                                out.delete();
+                                if (!part.renameTo(out)) throw new Exception("تعذر حفظ الملف");
+                                dlPath = out.getAbsolutePath();
+                                dlState = "done";
+                                postApkNotification(dlPath, out.getName());
+                            } catch (Exception e) {
+                                if (part != null) part.delete();
+                                if (seq == dlSeq) { dlError = String.valueOf(e.getMessage()); dlState = "error"; }
+                            }
+                        }
+                    }).start();
+                }
+
+                @JavascriptInterface
+                public String getApkProgress() {
+                    try {
+                        return new org.json.JSONObject().put("state", dlState).put("done", dlDone).put("total", dlTotal)
+                            .put("path", dlPath).put("error", dlError).toString();
+                    } catch (Exception e) { return ""; }
+                }
+
+                @JavascriptInterface
+                public void cancelApkDownload() { dlSeq++; dlState = "idle"; }
+
                 /* تثبيت APK بعد اكتمال التنزيل من داخل التطبيق */
                 @JavascriptInterface
                 public void installApk(final String pathOrUri) {
@@ -122,6 +186,9 @@ public class MainActivity extends BridgeActivity {
                                             sett.setData(Uri.parse("package:" + getPackageName()));
                                             sett.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                                             startActivity(sett);
+                                            android.widget.Toast.makeText(MainActivity.this,
+                                                "فعّل «السماح من هذا المصدر» وارجع دوس تثبيت تاني", android.widget.Toast.LENGTH_LONG).show();
+                                            return;
                                         } catch (Exception ignore) {}
                                     }
                                 }
