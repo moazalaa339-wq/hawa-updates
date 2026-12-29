@@ -112,11 +112,21 @@ public class MainActivity extends BridgeActivity {
                 private volatile int dlSeq = 0;
                 private volatile String dlState = "idle", dlPath = "", dlError = "";
 
+                private void keepAwake(final boolean on) {
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                        }
+                    });
+                }
+
                 @JavascriptInterface
                 public void downloadApk(final String url, final String fileName) {
                     if (url == null || !url.startsWith("https://") || fileName == null) return;
                     final int seq = ++dlSeq;
                     dlDone = 0; dlTotal = 0; dlPath = ""; dlError = ""; dlState = "downloading";
+                    keepAwake(true);
                     new Thread(new Runnable() {
                         @Override public void run() {
                             File part = null;
@@ -155,6 +165,8 @@ public class MainActivity extends BridgeActivity {
                             } catch (Exception e) {
                                 if (part != null) part.delete();
                                 if (seq == dlSeq) { dlError = String.valueOf(e.getMessage()); dlState = "error"; }
+                            } finally {
+                                if (seq == dlSeq) keepAwake(false);
                             }
                         }
                     }).start();
@@ -169,7 +181,7 @@ public class MainActivity extends BridgeActivity {
                 }
 
                 @JavascriptInterface
-                public void cancelApkDownload() { dlSeq++; dlState = "idle"; }
+                public void cancelApkDownload() { dlSeq++; dlState = "idle"; keepAwake(false); }
 
                 /* تثبيت APK بعد اكتمال التنزيل من داخل التطبيق */
                 @JavascriptInterface

@@ -68,8 +68,19 @@ function broadcast() {
   } catch (_) {}
 }
 
+/* الشاشة ماتطفيش والكمبيوتر ماينامش طول ما التحديث شغال */
+let awakeId = null;
+function keepAwake(on) {
+  try {
+    const blocker = require('electron').powerSaveBlocker;
+    if (on && awakeId === null) awakeId = blocker.start('prevent-display-sleep');
+    else if (!on && awakeId !== null) { blocker.stop(awakeId); awakeId = null; }
+  } catch (_) {}
+}
+
 function setStatus(partial) {
   Object.assign(status, partial || {});
+  keepAwake(status.state === 'downloading' || status.state === 'installing');
   broadcast();
 }
 

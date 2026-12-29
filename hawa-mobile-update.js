@@ -20,13 +20,14 @@
     var inp = w.querySelector('input'), err = w.querySelector('div div'), btn = w.querySelectorAll('button');
     function go() {
       verify(inp.value).then(function (ok) {
-        if (!ok) { err.textContent = 'الباسورد غلط'; return; }
+        if (!ok) { inp.value = ''; inp.style.outline = '2px solid #f87171'; inp.focus(); return; }
         w.remove();
         location.reload();
       }).catch(function () { err.textContent = 'حصل خطأ'; });
     }
     btn[0].onclick = go;
     btn[1].onclick = function () { w.remove(); };
+    inp.oninput = function () { inp.style.outline = ''; };
     inp.onkeydown = function (e) { e.stopPropagation(); if (e.key === 'Enter') go(); };
     inp.focus();
   };
@@ -146,6 +147,8 @@
     bar.style.display = 'none';
     fill.style.width = '0%';
     mainBtn.classList.remove('hu-new');
+    /* في البناء/اللعب العلامة اللي فوق كفاية */
+    mainBtn.style.display = state.phase === 'downloading' && !/(mode-select|index)\.html$|\/$/.test(location.pathname) ? 'none' : '';
 
     if (state.phase === 'available') {
       mainBtn.textContent = (trial ? '🔔 يوجد تحديث تجريبي — v' : '🔔 يوجد تحديث الآن — v') + state.version;
@@ -413,6 +416,7 @@
       if (p.total > 0) state.total = p.total;
       state.percent = state.total ? Math.round(p.done * 100 / state.total) : 0;
       if (p.state !== 'downloading') { clearInterval(poll); poll = null; }
+      if (p.state === 'idle') state.phase = 'available'; /* اتوقف من العلامة العايمة */
       if (p.state === 'error') { state.phase = 'error'; state.message = p.error; }
       if (p.state === 'done') {
         state.phase = 'ready';
@@ -589,7 +593,7 @@
       state.version = d.version; state.url = d.url; state.notes = d.notes || '';
       state.phase = 'downloading';
       /* الصفحة الرئيسية بتعرض النافذة، وباقي الصفحات الزرار الصغير بس */
-      hiddenDl = !/mode-select\.html$/.test(location.pathname);
+      hiddenDl = !/(mode-select|index)\.html$|\/$/.test(location.pathname);
       render();
       watchDownload(h);
     } catch (_) {}
